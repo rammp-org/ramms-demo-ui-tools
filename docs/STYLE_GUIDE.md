@@ -121,7 +121,7 @@ the feed.
 **Why 28 px.** The user sits about 60 cm from the screen. ISO 9241-303 asks for capitals of at
 least 16 arcmin, 20 to 22 preferred. RammpUI shows the frame in a square panel 980 px wide on a
 1080 x 1920 portrait screen. The screen's physical size isn't in any source we found, so here are
-three (Quicksand's capitals are 0.71 of the font size):
+three (Lexend's capitals are 0.70 of the font size, as are Quicksand's):
 
 | Screen (1080 x 1920) | Frame side | 28 px capital   | 34 px capital   | 16' needs | 22' needs |
 | -------------------- | ---------- | --------------- | --------------- | --------- | --------- |
@@ -140,25 +140,26 @@ reads. Measure the panel on the real screen and redo this table before a demo de
 
 ## Font
 
-![The same frame in Quicksand Bold and in Lexend SemiBold, and the three sizes](img/fonts.png)
+![The same frame in Lexend SemiBold (the default) and in Quicksand Bold, and the three sizes](img/fonts.png)
 
-| | Quicksand Bold | Lexend SemiBold |
+| | Lexend SemiBold | Quicksand Bold |
 | --- | --- | --- |
-| Used by | the fridge feed; **the default** | RammpUI's HUD (`RammsSettingsTheme.h` `Lexend()`, `RichTextDataTable_Default`) |
-| Look | rounded geometric, matches the round pills | plainer, letter shapes made for reading ease |
-| Width | 352 px for `hold at an end to exit` at 34 px | 364 px (3% wider: long hints shrink sooner) |
-| Licence | SIL OFL 1.1, `fonts/OFL.txt` | SIL OFL 1.1, `fonts/OFL-Lexend.txt` ([googlefonts/lexend](https://github.com/googlefonts/lexend) `fonts/lexend/ttf`, 7894f02) |
+| Used by | RammpUI's HUD (`RammsSettingsTheme.h` `Lexend()`, `RichTextDataTable_Default`); **the default** | the fridge feed as first built |
+| Look | plainer, letter shapes made for reading ease | rounded geometric, matches the round pills |
+| Width | 364 px for `hold at an end to exit` at 34 px (3% wider: long hints shrink sooner) | 352 px |
+| Licence | SIL OFL 1.1, `fonts/OFL-Lexend.txt` ([googlefonts/lexend](https://github.com/googlefonts/lexend) `fonts/lexend/ttf`, 7894f02) | SIL OFL 1.1, `fonts/OFL.txt` |
 
-Both are bundled. Quicksand stays the default so every frame matches the fridge feed. To try
-Lexend:
+Both are bundled. Lexend is the default (the owner's decision, 2026-12-08), so the feed reads as
+part of RammpUI's HUD. Every example and image here is drawn in it, and all their text still fits
+at 28 px or more. Quicksand stays selectable:
 
 ```python
 from ramms_ui_tools import style
 
-style.set_font("lexend")  # before make_renderer(): a worker started later draws in it too
+style.set_font("quicksand")  # before make_renderer(): a worker started later draws in it too
 ```
 
-or `RAMMS_UI_FONT=lexend` in the engine's environment. A worker already running keeps its font.
+or `RAMMS_UI_FONT=quicksand` in the engine's environment. A worker already running keeps its font.
 All engines on a robot must use the same one: this is the owner's choice, made once.
 
 ## The frame

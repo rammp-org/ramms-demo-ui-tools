@@ -7,9 +7,10 @@ source (ramms-ui, `Source/RammsUI/...`). Draw with the ROLE_* names (what a colo
 than the tokens or raw values, so every engine's frame looks like part of the same UI. Drawing code
 converts to BGR itself when the frame is BGR (`Canvas.c`).
 
-Text is drawn with PIL in Quicksand Bold (bundled, SIL OFL 1.1: fonts/OFL.txt) by default, the
-fridge shelf view's font. RammpUI's own HUD uses Lexend; Lexend SemiBold is bundled too
-(fonts/OFL-Lexend.txt) and chosen with `set_font("lexend")` or RAMMS_UI_FONT=lexend. Missing files
+Text is drawn with PIL in Lexend SemiBold (bundled, SIL OFL 1.1: fonts/OFL-Lexend.txt) by
+default: RammpUI's HUD uses Lexend, so the feed reads as part of it. Quicksand Bold, the fridge
+shelf view's original font, is bundled too (fonts/OFL.txt) and chosen with
+`set_font("quicksand")` or RAMMS_UI_FONT=quicksand. Missing files
 fall back to DejaVu Sans Bold, then PIL's bitmap font. Each (string, size) is rasterised once and
 cached as a uint8 coverage mask, so a frame that repeats its texts costs no font work.
 """
@@ -155,10 +156,10 @@ def hex_of(rgb) -> str:
 
 FONT_DIR = Path(__file__).resolve().parent / "fonts"
 FONT_FILES = {
-    "quicksand": FONT_DIR / "Quicksand-Bold.ttf",  # the fridge shelf view's font: the default
     "lexend": FONT_DIR / "Lexend-SemiBold.ttf",  # RammpUI's font (RammsSettingsTheme.h Lexend())
+    "quicksand": FONT_DIR / "Quicksand-Bold.ttf",  # the fridge shelf view's first font
 }
-DEFAULT_FONT = "quicksand"
+DEFAULT_FONT = "lexend"  # the owner's choice (2026-12-08): one font with RammpUI's HUD
 FONT_ENV = "RAMMS_UI_FONT"  # read at import; set_font() sets it so worker processes follow
 FALLBACK_FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
 FONTS = (FONT_FILES[DEFAULT_FONT], FALLBACK_FONT)  # the default chain (kept for old callers)
@@ -176,7 +177,7 @@ _choice = _choice_from_env()
 
 
 def set_font(name: str) -> None:
-    """Draw text in `name` ("quicksand", the default, or "lexend") from now on. Also sets
+    """Draw text in `name` ("lexend", the default, or "quicksand") from now on. Also sets
     RAMMS_UI_FONT, so a ProcessRenderer started after this call draws in it too; one already
     running keeps its font. Clears the text cache."""
     global _choice
@@ -191,7 +192,7 @@ def set_font(name: str) -> None:
 
 
 def font_choice() -> str:
-    """The chosen font's key ("quicksand" or "lexend")."""
+    """The chosen font's key ("lexend" or "quicksand")."""
     return _choice
 
 

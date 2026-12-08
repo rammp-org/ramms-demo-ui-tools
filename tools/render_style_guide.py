@@ -5,7 +5,7 @@ so the guide shows what the code draws:
     components.png  the bands, hints, countdown, a progress bar, boxes, the scan line, the message
                     pill, each drawn by render() on the stand-in camera image
     do_dont.png     side-by-side frames: what to do and what not to
-    fonts.png       one frame in Quicksand Bold (the default) and in Lexend SemiBold (RammpUI's)
+    fonts.png       one frame in Lexend SemiBold (the default, RammpUI's) and in Quicksand Bold
 
     uv run --python 3.10 --with-editable . python tools/render_style_guide.py [--out docs/img]
 
@@ -274,13 +274,13 @@ def components(out: Path) -> Path:
     )
     tile, gap, cap = 360, 24, 40
     tiles = (
-        ("Boxes: one selected (yellow), the rest blue", Overlay(title="Top shelf", boxes=boxes())),
+        ("Boxes: one yellow, the rest blue", Overlay(title="Top shelf", boxes=boxes())),
         (
-            "Scan line: only while nothing is selectable",
+            "Scan line: nothing selectable yet",
             Overlay(scanning=0.55, scan_text="Looking at the shelf"),
         ),
         (
-            "Message pill: a short status on the image",
+            "Message pill: a short status",
             Overlay(title="Top shelf", boxes=boxes(None), message="Hold still", hints=HINTS),
         ),
     )
@@ -436,8 +436,8 @@ def fonts(out: Path) -> Path:
     try:
         for i, (key, name) in enumerate(
             (
-                ("quicksand", "Quicksand Bold (default: the fridge feed's)"),
-                ("lexend", "Lexend SemiBold (RammpUI's HUD)"),
+                ("lexend", "Lexend SemiBold (default, RammpUI's)"),
+                ("quicksand", "Quicksand Bold (selectable)"),
             )
         ):
             style.set_font(key)
@@ -448,7 +448,7 @@ def fonts(out: Path) -> Path:
                 c.text(f"{text}", x, y, px, INK)
                 c.text(f"{px} px", x + size - 70, y + 10, 20, NOTE)
                 y += 52
-            style.set_font("quicksand")  # the headings in one font
+            style.set_font("lexend")  # the headings in one font
             c.text(name, x, 24, 26, INK)
     finally:
         style.set_font(before)

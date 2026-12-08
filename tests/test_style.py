@@ -96,30 +96,31 @@ def test_text_sizes_are_the_ones_drawn():
 
 
 @pytest.fixture
-def lexend():
+def quicksand():
     before = style.font_choice()
-    style.set_font("lexend")
+    style.set_font("quicksand")
     yield
     style.set_font(before)
 
 
-def test_quicksand_is_the_default():
-    assert style.DEFAULT_FONT == "quicksand"
+def test_lexend_is_the_default():
+    assert style.DEFAULT_FONT == "lexend"
+    assert style.FONTS[0].name == "Lexend-SemiBold.ttf"
     assert style.FONT_FILES["quicksand"].is_file()
     assert style.FONT_FILES["lexend"].is_file()
     assert (style.FONT_DIR / "OFL-Lexend.txt").is_file()
 
 
-def test_set_font_switches_text(lexend, monkeypatch):
-    assert style.font_choice() == "lexend"
-    assert style.font_name() == "Lexend-SemiBold.ttf"
+def test_set_font_switches_text(quicksand, monkeypatch):
+    assert style.font_choice() == "quicksand"
+    assert style.font_name() == "Quicksand-Bold.ttf"
     import os
 
-    assert os.environ[style.FONT_ENV] == "lexend"
-    wide = style.text_alpha("food container", 28).shape[1]
-    style.set_font("quicksand")
-    assert style.font_name() == "Quicksand-Bold.ttf"
-    assert style.text_alpha("food container", 28).shape[1] != wide
+    assert os.environ[style.FONT_ENV] == "quicksand"
+    narrow = style.text_alpha("food container", 28).shape[1]
+    style.set_font("lexend")
+    assert style.font_name() == "Lexend-SemiBold.ttf"
+    assert style.text_alpha("food container", 28).shape[1] != narrow
 
 
 def test_set_font_rejects_unknown():
@@ -127,14 +128,14 @@ def test_set_font_rejects_unknown():
         style.set_font("comic sans")
 
 
-def test_a_worker_started_after_set_font_draws_in_it(lexend):
+def test_a_worker_started_after_set_font_draws_in_it(quicksand):
     img = np.full((120, 160, 3), 90, np.uint8)
     ov = Overlay(title="Top shelf", boxes=(Box((40, 40, 90, 100), "can", True),), hints=("< >",))
     here = InProcessRenderer().render(img, ov, bgr=False, aspect=1.0, height=360)
     with ProcessRenderer(fallback=False) as worker:
         there = worker.render(img, ov, bgr=False, aspect=1.0, height=360)
     assert np.array_equal(here, there)
-    style.set_font("quicksand")
+    style.set_font("lexend")
     assert not np.array_equal(render(img, ov, bgr=False, aspect=1.0, height=360), here)
 
 

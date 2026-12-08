@@ -251,7 +251,7 @@ def test_text_is_rendered_once_per_string():
 
 
 def test_the_bundled_font_is_used():
-    assert style.font_name() == "Quicksand-Bold.ttf"
+    assert style.font_name() == "Lexend-SemiBold.ttf"
 
 
 def test_render_720p_is_fast():
