@@ -57,9 +57,12 @@ def write_png(frame: np.ndarray, path, *, bgr: bool = False) -> Path:
     return path
 
 
-def write_gif(frames, path, *, fps: float = 12.0, scale: float = 1.0, bgr: bool = False) -> Path:
+def write_gif(
+    frames, path, *, fps: float = 12.0, scale: float = 1.0, bgr: bool = False, palette=(0,)
+) -> Path:
     """An animated GIF (looping) of RGB frames, optionally scaled down to keep it small. One
-    palette for the whole clip (from the first frame), so the bands do not flicker."""
+    palette for the whole clip, so the bands do not flicker: made from the frames at the indices
+    in `palette` (default the first; add frames whose colours the first lacks, e.g. a tint)."""
     from PIL import Image
 
     path = Path(path)
@@ -70,7 +73,11 @@ def write_gif(frames, path, *, fps: float = 12.0, scale: float = 1.0, bgr: bool 
         if scale != 1.0:
             f = cv2.resize(f, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         pics.append(Image.fromarray(np.ascontiguousarray(f)))
-    pal = pics[0].quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+    picks = [pics[i] for i in palette] or pics[:1]
+    sheet = Image.new("RGB", (picks[0].width, sum(p.height for p in picks)))
+    for k, p in enumerate(picks):
+        sheet.paste(p, (0, k * picks[0].height))
+    pal = sheet.quantize(colors=128, method=Image.Quantize.MEDIANCUT)
     q = [p.quantize(palette=pal, dither=Image.Dither.NONE) for p in pics]
     q[0].save(path, save_all=True, append_images=q[1:], duration=int(1000 / fps), loop=0)
     return path
