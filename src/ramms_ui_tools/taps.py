@@ -29,8 +29,8 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from .render import Z_LAYER, Z_MESSAGE
-from .style import ACCENT_YELLOW, BAND, DARK_TEXT, ITEM_BLUE, LETTERBOX, WHITE
+from .render import Z_BANDS, Z_LAYER
+from .style import BAND, DARK_TEXT, ITEM_BLUE, LETTERBOX, ROLE_SELECTED, WHITE
 
 XY = tuple[float, float]
 XYXY = tuple[float, float, float, float]
@@ -489,9 +489,9 @@ def _label_pill(canvas, layout, box_frame, text, fill, ink, px=32):
 
 @dataclass(frozen=True, eq=False)
 class MaskLayer:
-    """Masks on the image: the picked one (`picked`: an index into `shapes`) filled yellow with a
-    yellow outline and its label pill; the rest outlined thin in blue (`others`: False to hide
-    them)."""
+    """Masks on the image: the picked one (`picked`: an index into `shapes`) filled yellow
+    (ROLE_SELECTED) with a yellow outline and its label pill; the rest outlined thin in blue
+    (`others`: False to hide them)."""
 
     shapes: tuple = ()  # Shape
     picked: int | None = None
@@ -511,13 +511,13 @@ class MaskLayer:
         got = _shapes_mask(layout, [s], "fill")
         if not got:
             return  # cropped away: no outline, no label
-        canvas.tint(got[0], got[1], got[2], ACCENT_YELLOW, self.fill_alpha)
+        canvas.tint(got[0], got[1], got[2], ROLE_SELECTED, self.fill_alpha)
         got = _shapes_mask(layout, [s], "line", canvas.px(5))
         if got:
-            canvas.tint(got[0], got[1], got[2], ACCENT_YELLOW, 1.0)
+            canvas.tint(got[0], got[1], got[2], ROLE_SELECTED, 1.0)
         if s.label and s.box is not None:
             fb = layout.box_to_frame(s.box)
-            _label_pill(canvas, layout, fb, s.label, ACCENT_YELLOW, DARK_TEXT)
+            _label_pill(canvas, layout, fb, s.label, ROLE_SELECTED, DARK_TEXT)
 
 
 def _ease_out(t: float) -> float:
@@ -540,8 +540,9 @@ def _circle_tint(canvas, cx, cy, r, thickness, rgb, alpha):
 class TapRipple:
     """Instant feedback where a tap landed: a dot and a ring that grows and fades over `phase`
     0 -> 1 (set phase = (now - tap time) / RIPPLE_S where the Overlay is built; drop it at 1).
-    `xy` in source px, or frame px when `in_frame` (a tap on a band or the letterbox). `hit`:
-    yellow; else white (nothing there)."""
+    `xy` in source px, or frame px when `in_frame` (a tap on a band or the letterbox). White
+    either way (yellow is the picked mask's alone); `hit`: a dot at the centre too, else the
+    ring only (nothing there)."""
 
     xy: XY
     phase: float
@@ -553,20 +554,20 @@ class TapRipple:
         if not 0.0 <= self.phase < 1.0:
             return
         x, y = self.xy if self.in_frame else layout.to_frame(self.xy)
-        rgb = ACCENT_YELLOW if self.hit else WHITE
         e = _ease_out(self.phase)
         fade = 1.0 - self.phase
         r = canvas.px(12) + canvas.px(44) * e
-        _circle_tint(canvas, x, y, r, canvas.px(5) * fade + 1, rgb, 0.9 * fade)
-        if self.phase < 0.5:
-            _circle_tint(canvas, x, y, canvas.px(9), -1, rgb, 0.9 * (1.0 - 2 * self.phase))
+        _circle_tint(canvas, x, y, r, canvas.px(5) * fade + 1, WHITE, 0.9 * fade)
+        if self.hit and self.phase < 0.5:
+            _circle_tint(canvas, x, y, canvas.px(9), -1, WHITE, 0.9 * (1.0 - 2 * self.phase))
 
 
 @dataclass(frozen=True)
 class CornerBox:
     """Two-tap box marking, source px. `first` alone: a corner marker (a ring and a cross) at
-    the first tap. `box`: the rest of the image dimmed, the box outlined yellow with corner
-    brackets."""
+    the first tap. `box`: the rest of the image dimmed, the box outlined with corner brackets.
+    White with a dark edge: the box is the user's tool; what it finds (a MaskLayer) is the
+    selection, and the only yellow."""
 
     first: XY | None = None
     box: XYXY | None = None
@@ -580,14 +581,14 @@ class CornerBox:
             x, y = layout.to_frame(self.first)
             r, arm = canvas.px(13), canvas.px(30)
             t = canvas.px(4)
-            for rgb, extra in ((DARK_TEXT, canvas.px(3)), (ACCENT_YELLOW, 0)):
+            for rgb, extra in ((DARK_TEXT, canvas.px(3)), (WHITE, 0)):
                 c = canvas.c(rgb)
                 cv2.circle(canvas.img, (int(x), int(y)), r, c, t + extra, cv2.LINE_AA)
                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     p0 = (int(x + dx * (r + canvas.px(5))), int(y + dy * (r + canvas.px(5))))
                     p1 = (int(x + dx * arm), int(y + dy * arm))
                     cv2.line(canvas.img, p0, p1, c, t + extra, cv2.LINE_AA)
-            _circle_tint(canvas, x, y, canvas.px(4), -1, ACCENT_YELLOW, 1.0)
+            _circle_tint(canvas, x, y, canvas.px(4), -1, WHITE, 1.0)
 
     def _box(self, canvas, layout) -> None:
         ax0, ay0, ax1, ay1 = layout.shown
@@ -604,30 +605,32 @@ class CornerBox:
                 canvas.shade(*r, LETTERBOX, self.dim)
         if bx1 <= bx0 or by1 <= by0:
             return
-        canvas.round_rect(bx0, by0, bx1, by1, canvas.px(6), ACCENT_YELLOW, canvas.px(3))
         arm = min(canvas.px(26), (bx1 - bx0) // 2, (by1 - by0) // 2)
         t = canvas.px(8)
-        c = canvas.c(ACCENT_YELLOW)
-        for cx, cy, sx, sy in (
-            (bx0, by0, 1, 1),
-            (bx1, by0, -1, 1),
-            (bx0, by1, 1, -1),
-            (bx1, by1, -1, -1),
-        ):
-            cv2.line(canvas.img, (cx, cy), (cx + sx * arm, cy), c, t, cv2.LINE_AA)
-            cv2.line(canvas.img, (cx, cy), (cx, cy + sy * arm), c, t, cv2.LINE_AA)
+        for rgb, extra in ((DARK_TEXT, canvas.px(3)), (WHITE, 0)):  # a dark edge, then white
+            canvas.round_rect(bx0, by0, bx1, by1, canvas.px(6), rgb, canvas.px(3) + extra)
+            c = canvas.c(rgb)
+            for cx, cy, sx, sy in (
+                (bx0, by0, 1, 1),
+                (bx1, by0, -1, 1),
+                (bx0, by1, 1, -1),
+                (bx1, by1, -1, -1),
+            ):
+                cv2.line(canvas.img, (cx, cy), (cx + sx * arm, cy), c, t + extra, cv2.LINE_AA)
+                cv2.line(canvas.img, (cx, cy), (cx, cy + sy * arm), c, t + extra, cv2.LINE_AA)
 
 
 @dataclass(frozen=True)
 class Finger:
     """A fingertip for previews of simulated taps (never on the robot): a translucent capsule
     whose tip is at `xy` (source px), coming from the lower right; `pressed` flattens the tip and
-    adds a contact ring; `alpha` fades it in and out."""
+    adds a contact ring; `alpha` fades it in and out. Drawn under the bands (they clip it), so
+    a preview's prop never covers the band's words."""
 
     xy: XY
     pressed: bool = False
     alpha: float = 1.0
-    z: float = Z_MESSAGE + 1
+    z: float = Z_BANDS - 1
 
     def draw(self, canvas, layout) -> None:
         if self.alpha <= 0:

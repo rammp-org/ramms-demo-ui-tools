@@ -7,10 +7,11 @@
 1. As in 01: the scan line and "Hold still" while SAM 3 runs one Detect, then the picture freezes
    on that frame. Nothing is outlined: the user draws the box. The info band says "Tap one corner
    round the object".
-1. The first tap puts down a corner marker (a yellow ring with a cross) and the hint "Tap the
+1. The first tap puts down a corner marker (a white ring with a cross) and the hint "Tap the
    opposite corner". RammpUI sends nothing while a finger drags, so there is no rubber band.
-1. The second tap closes the box: the rest of the picture dims, the box gets a yellow outline
-   with corner brackets, and what it found is filled yellow with its label, at once.
+1. The second tap closes the box: the rest of the picture dims, the box gets a white outline
+   with corner brackets, and what it found is filled yellow with its label, at once. The box is
+   the user's tool and stays white; only what it found, the selection, is yellow.
    - SAM 3's best mask in the box ("can"), or
    - when no SAM 3 mask fits, a depth cut of whatever is at the box's centre ("depth cut"): the
      apple here, which SAM 3 was not asked for.

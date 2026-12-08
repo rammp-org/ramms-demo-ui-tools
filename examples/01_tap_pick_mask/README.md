@@ -8,12 +8,13 @@
    SAM 3 runs one Detect (about a second). The side panel says "Finding objects" with Stop.
 1. The picture freezes on the frame SAM 3 looked at. Every object it found has a thin blue
    outline. The info band says "Tap an object".
-1. The user taps an object. A yellow ripple shows where the finger landed, at once. The object's
-   mask fills yellow, with a yellow outline and its label. The info band and the side panel say
+1. The user taps an object. A white ripple with a dot shows where the finger landed, at once.
+   The object's mask fills yellow, with a yellow outline and its label: the one yellow thing. The info band and the side panel say
    "can: Confirm, or tap another", and Confirm appears.
-1. A tap on nothing gives a white ripple and "Nothing there: tap an object"; the pick stays. A
+1. A tap on nothing gives a ripple with no dot and "Nothing there: tap an object"; the pick
+   stays. A
    tap just beside an object (within about a fingertip, 32 px of the 720 px frame) still picks
-   it. A tap on a band or the letterbox gives a white ripple there and "Tap on the picture".
+   it. A tap on a band or the letterbox gives a ripple there and "Tap on the picture".
 1. Confirm returns the object. Clear drops the pick. Stop cancels the run.
 
 ![The bowl, picked by a tap just beside it](out/tap_pick.png)
