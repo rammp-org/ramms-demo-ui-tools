@@ -211,7 +211,7 @@ class Feed:
     def stages_line(self) -> str:
         """The stats as one log line, with the frame budget."""
         st = self.stats()
-        n = st.get("total", (0, 0, 0))[2]
+        n = st.get("total", (0.0, 0.0, 0))[2]
         parts = ", ".join(f"{k} {a:.1f}/{b:.1f}" for k, (a, b, _) in st.items())
         return (
             f"{self.name} per stage, median/max ms over {n} frames (budget "

@@ -476,7 +476,7 @@ class Box3D:
 
 _SIGNS = np.array([[i, j, k] for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)], np.float64)
 # a cuboid's 12 edges: corner pairs that differ in one sign (corner index = 4i + 2j + k)
-CUBOID_EDGES = tuple((a, a | b) for a in range(8) for b in (1, 2, 4) if not a & b)
+CUBOID_EDGES = tuple((a, a | b) for a in range(8) for b in (1, 2, 4) if not a & b)  # not a colour
 
 
 def box3d_corners(center, size, R=None) -> np.ndarray:

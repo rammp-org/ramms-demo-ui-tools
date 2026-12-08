@@ -1,6 +1,9 @@
 """The style tokens, roles, contrast and the font choice (docs/STYLE_GUIDE.md)."""
 
+import ast
 import inspect
+import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -133,3 +136,59 @@ def test_a_worker_started_after_set_font_draws_in_it(lexend):
     assert np.array_equal(here, there)
     style.set_font("quicksand")
     assert not np.array_equal(render(img, ov, bgr=False, aspect=1.0, height=360), here)
+
+
+# ---------------------------------------------------------------- no raw colours outside style.py
+
+SRC = Path(style.__file__).resolve().parent
+EXEMPT = ("# not a colour", "# stand-in scene")  # a trailing comment that says why
+
+
+def _raw_colours(path):
+    """(line, source) of every RGB-looking literal in `path`: a tuple or list of three ints in
+    0..255, or a "#RRGGBB" string, unless its line ends with one of EXEMPT. Unpacking
+    (`a, b, c = 4, 6, 3`) is not a colour."""
+    text = path.read_text()
+    lines = text.splitlines()
+    tree = ast.parse(text)
+    unpacked = {
+        id(n.value)
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Tuple)
+    }
+    for node in ast.walk(tree):
+        rgb = (
+            isinstance(node, (ast.Tuple, ast.List))
+            and id(node) not in unpacked
+            and len(node.elts) == 3
+            and all(
+                isinstance(e, ast.Constant) and type(e.value) is int and 0 <= e.value <= 255
+                for e in node.elts
+            )
+        )
+        hexed = (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and re.fullmatch(r"#[0-9A-Fa-f]{6}", node.value)
+        )
+        if (rgb or hexed) and not any(m in lines[node.lineno - 1] for m in EXEMPT):
+            yield node.lineno, ast.get_source_segment(text, node)
+
+
+def test_no_raw_colours_outside_style():
+    found = [
+        f"{p.name}:{line}: {src}"
+        for p in sorted(SRC.glob("*.py"))
+        if p.name != "style.py"
+        for line, src in _raw_colours(p)
+    ]
+    assert not found, "use a style token or role:\n" + "\n".join(found)
+
+
+def test_the_raw_colour_check_finds_one(tmp_path):
+    p = tmp_path / "m.py"
+    p.write_text(
+        'A = (12, 34, 56)\nB = "#AABBCC"\nC = (1, 2, 4)  # not a colour\nD = (0.0, 0, 0)\n'
+        "e, f, g = 4, 6, 3\n"
+    )
+    assert [line for line, _ in _raw_colours(p)] == [1, 2]

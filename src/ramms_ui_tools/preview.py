@@ -11,15 +11,18 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-# a stand-in scene, in px of a 640 x 360 image: (x0, y0, x1, y1, label, RGB)
+# A stand-in scene, in px of a 640 x 360 image: (x0, y0, x1, y1, label, RGB). Its colours are
+# the camera image's, not the UI's: the only raw colours allowed outside style.py, each marked
+# "stand-in scene" (tests/test_style.py checks).
 _ITEMS = (
-    (70, 120, 160, 228, "food container", (200, 90, 60)),
-    (200, 140, 260, 228, "can", (60, 140, 200)),
-    (300, 110, 410, 228, "food container", (90, 180, 90)),
-    (450, 150, 520, 228, "cup", (220, 220, 220)),
-    (130, 262, 230, 340, "bowl", (180, 120, 200)),
-    (380, 250, 470, 340, "cup", (230, 190, 80)),
+    (70, 120, 160, 228, "food container", (200, 90, 60)),  # stand-in scene
+    (200, 140, 260, 228, "can", (60, 140, 200)),  # stand-in scene
+    (300, 110, 410, 228, "food container", (90, 180, 90)),  # stand-in scene
+    (450, 150, 520, 228, "cup", (220, 220, 220)),  # stand-in scene
+    (130, 262, 230, 340, "bowl", (180, 120, 200)),  # stand-in scene
+    (380, 250, 470, 340, "cup", (230, 190, 80)),  # stand-in scene
 )
+_ROOM, _WALL, _SHELF = (46, 49, 56), (70, 74, 82), (150, 150, 152)  # stand-in scene
 
 
 def stand_in(width: int = 640, height: int = 360, *, bgr: bool = False):
@@ -28,16 +31,14 @@ def stand_in(width: int = 640, height: int = 360, *, bgr: bool = False):
     sx, sy = width / 640.0, height / 360.0
     img = np.zeros((height, width, 3), np.uint8)
     yy = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None, None]
-    img[:] = (np.array((46, 49, 56), np.float32) * (1.1 - 0.3 * yy)).astype(np.uint8)
-    cv2.rectangle(
-        img, (int(30 * sx), int(20 * sy)), (int(610 * sx), int(350 * sy)), (70, 74, 82), -1
-    )
+    img[:] = (np.array(_ROOM, np.float32) * (1.1 - 0.3 * yy)).astype(np.uint8)
+    cv2.rectangle(img, (int(30 * sx), int(20 * sy)), (int(610 * sx), int(350 * sy)), _WALL, -1)
     for y in (232, 344):
         cv2.rectangle(
             img,
             (int(30 * sx), int(y * sy)),
             (int(610 * sx), int((y + 7) * sy)),
-            (150, 150, 152),
+            _SHELF,
             -1,
         )
     boxes = []

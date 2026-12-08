@@ -14,13 +14,14 @@ import cv2
 import numpy as np
 
 from .style import (
-    ACCENT_YELLOW,
     BAND,
     DARK_TEXT,
     ITEM_BLUE,
     LETTERBOX,
     NOMINAL_H,
-    SCAN_GOLD,
+    ROLE_EXIT,
+    ROLE_SCAN,
+    ROLE_SELECTED,
     WHITE,
     text_alpha,
 )
@@ -237,7 +238,7 @@ class Canvas:
         f = min(max(float(fraction), 0.0), 1.0)
         split = int(round(self.w * f))
         if split > 0:
-            self.fill(0, y0, split, y1, ACCENT_YELLOW)
+            self.fill(0, y0, split, y1, ROLE_EXIT)
         px = self.px(px)
         w = self.hint_width(text, px)
         self.hint(text, (self.w - w) / 2.0, y0, y1, px, WHITE, split, DARK_TEXT)
@@ -275,7 +276,7 @@ class Canvas:
         e = t // 2 + 1  # the outline's half width: it stays inside the image too
         x0, x1 = (min(max(v, ax0 + e), ax1 - 1 - e) for v in (x0, x1))
         y0, y1 = (min(max(v, ay0 + e), ay1 - 1 - e) for v in (y0, y1))
-        colour = ACCENT_YELLOW if selected else ITEM_BLUE
+        colour = ROLE_SELECTED if selected else ITEM_BLUE
         ink = DARK_TEXT if selected else WHITE
         self.round_rect(x0, y0, x1, y1, self.px(10), colour, t)
         if not label:
@@ -314,7 +315,7 @@ def _scan_sprite(h: int, w: int, bgr: bool):
             0.55 * np.exp(-dy / (4.0 * s + 1.0)),
         )
         a[np.abs(dy) <= core] = 1.0
-        rgb = np.array(SCAN_GOLD[::-1] if bgr else SCAN_GOLD, np.float32)
+        rgb = np.array(ROLE_SCAN[::-1] if bgr else ROLE_SCAN, np.float32)
         col = np.clip(a[:, None] * rgb[None, :], 0, 255).astype(np.uint8)
         sprite = np.ascontiguousarray(np.broadcast_to(col[:, None, :], (len(a), w, 3)))
         _SPRITES[key] = (sprite, trail)
