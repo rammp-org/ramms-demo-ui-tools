@@ -6,7 +6,8 @@ render(image, overlay) returns a NEW frame (never modifying `image`) of a set si
     title band   slate; overlay.title (or overlay.scan_text while scanning), white
     image area   the source image (overlay.crop widened to the area's shape, the rest
                  letterboxed), the scanning line, boxes with label pills (selected: yellow,
-                 dark text; others: blue, white text), a message pill
+                 dark text; others: blue, white text; placed so no two overlap, see boxes.py),
+                 a message pill
     info band    slate; hints (shrunk to fit, every hint whole), or a hold countdown (the band
                  fills yellow from the left), or the message when there are no hints
 
@@ -43,6 +44,7 @@ from typing import Protocol, runtime_checkable
 import cv2
 import numpy as np
 
+from .boxes import Item, draw_items
 from .canvas import Canvas
 from .frame import Layout, compute_layout
 from .style import WHITE
@@ -152,8 +154,11 @@ def _scan(d: Canvas, ov: Overlay, layout: Layout) -> None:
 
 
 def _boxes(d: Canvas, ov: Overlay, layout: Layout) -> None:
-    for box in sorted(ov.boxes, key=lambda b: b.selected):  # the selected one on top
-        d.box(layout.box_to_frame(box.xyxy), box.label, box.selected, layout)
+    # labels placed together so none overlap or leave the image area (boxes.place_labels); the
+    # selected box drawn last, on top. No dimming and no off-screen arrow: boxes.Boxes has those.
+    if ov.boxes:
+        items = [Item(b.xyxy, b.label, b.selected) for b in ov.boxes]
+        draw_items(d, layout, items, outline="rect", dim=False, offscreen=False)
 
 
 def _bands(d: Canvas, ov: Overlay, layout: Layout) -> None:
