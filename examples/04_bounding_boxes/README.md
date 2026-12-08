@@ -25,7 +25,9 @@ the feed in a glance between joystick moves, not by studying it. So:
   hides under the title band, and must stay 4 px clear of every placed label. Covering another
   box costs extra, the selected box much more. When there is no free spot the label is tried 15%
   smaller, then left off; its box is still drawn. A label set away from its box gets a thin leader
-  line. In the crowded scene no labels overlap and none are left off (right below).
+  line in its colour, with a dark edge and a dot where it meets the box (on the middle half of
+  the edge facing the label, so it never ends where two boxes meet). Leaders are drawn under
+  every label. In the crowded scene no labels overlap and none are left off (right below).
 - **The selected item** is RammpUI's accent yellow (the colour of the countdown fill) with dark
   text, a thicker line and a larger label (32 px vs 28 px at 720). The panel shows the 720 px
   frame 980 px tall (`preview.in_rammpui`), so labels are 38 to 44 screen px tall. Text is always

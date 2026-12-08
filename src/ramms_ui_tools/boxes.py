@@ -38,7 +38,7 @@ import numpy as np
 
 from .canvas import Canvas
 from .frame import Layout
-from .style import ACCENT_YELLOW, DARK_TEXT, ITEM_BLUE, WHITE, text_alpha
+from .style import DARK_TEXT, ITEM_BLUE, ROLE_SELECTED, WHITE, text_alpha
 
 Z_BOXES = 20.0  # render.Z_BOXES: the default z of a Boxes layer (render imports this module)
 
@@ -136,7 +136,7 @@ def draw_items(
 
     def look(it):  # (colour, ink, line px@720, label px@720, alpha)
         if it.selected:
-            return ACCENT_YELLOW, DARK_TEXT, LINE_SELECTED, LABEL_PX_SELECTED, 1.0
+            return ROLE_SELECTED, DARK_TEXT, LINE_SELECTED, LABEL_PX_SELECTED, 1.0
         if dim and any_selected:
             return ITEM_BLUE, WHITE, LINE_DIMMED, LABEL_PX, DIM_ALPHA
         return ITEM_BLUE, WHITE, LINE, LABEL_PX, 1.0
@@ -224,12 +224,16 @@ def draw_items(
             if it.wire:
                 _wire(c, layout, it.wire, colour, c.px(2))
 
+    def leaders(c: Canvas, ks) -> None:
+        for k in ks:
+            if k in placed:
+                _leader(c, placed[k][0], anchors[k], look(items[k])[0], c.px(LEADER_PX))
+
     def labels(c: Canvas, ks) -> None:
         for k in ks:
             if k in placed:
                 colour, ink = look(items[k])[:2]
                 rect, px = placed[k]
-                _leader(c, rect, anchors[k], colour, c.px(2), c.px(LEADER_PX))
                 c.round_rect(*rect, (rect[3] - rect[1]) // 2, colour)
                 c.blit(text_alpha(texts[k], px), rect[0] + pad[0], rect[1] + pad[1], ink)
 
@@ -237,7 +241,8 @@ def draw_items(
     faded = [k for k in drawn if look(items[k])[4] < 1.0]
     plain = [k for k in drawn if look(items[k])[4] >= 1.0 and not items[k].selected]
     chosen = [k for k in drawn if items[k].selected]
-    for step, alpha in ((shapes, DIM_ALPHA), (labels, DIM_LABEL_ALPHA)):
+    steps = ((shapes, DIM_ALPHA), (leaders, DIM_LABEL_ALPHA), (labels, DIM_LABEL_ALPHA))
+    for step, alpha in steps:  # every leader is under every label
         if faded:
             _blended(canvas, layout.area, alpha, lambda c, f=step: f(c, faded))
         step(canvas, plain)
@@ -290,16 +295,39 @@ def _wire(c: Canvas, layout: Layout, edges, rgb, t: int) -> None:
             cv2.line(c.img, p, q, col, t, cv2.LINE_AA)
 
 
-def _leader(c: Canvas, pill, box, rgb, t: int, far: int) -> None:
-    """A thin line from a pill to its box when the pill was set away from it."""
+def leader_line(pill, box, far: float):
+    """The leader from a pill to its box ((x, y) on the pill's edge, (x, y) on the box's edge),
+    or None when the gap between them is at most `far` px (adjacent: no line needed). Frame px.
+    The line meets the box's edge facing the pill, away from its corners (the middle half of
+    that edge), so it doesn't end where two boxes meet."""
+    dx = max(box[0] - pill[2], pill[0] - box[2], 0.0)
+    dy = max(box[1] - pill[3], pill[1] - box[3], 0.0)
+    if math.hypot(dx, dy) <= far:
+        return None
     pcx, pcy = (pill[0] + pill[2]) / 2, (pill[1] + pill[3]) / 2
-    bx = min(max(pcx, box[0]), box[2])
-    by = min(max(pcy, box[1]), box[3])
+    qx, qy = (box[2] - box[0]) / 4, (box[3] - box[1]) / 4
+    bx = min(max(pcx, box[0] + qx), box[2] - qx)
+    by = min(max(pcy, box[1] + qy), box[3] - qy)
+    if dy >= dx:  # above or below: the top or bottom edge
+        by = box[3] if pill[1] >= box[3] else box[1]
+    else:  # beside: the left or right edge
+        bx = box[2] if pill[0] >= box[2] else box[0]
     px_ = min(max(bx, pill[0]), pill[2])
     py_ = min(max(by, pill[1]), pill[3])
-    if math.hypot(bx - px_, by - py_) > far:
-        p, q = (int(round(px_)), int(round(py_))), (int(round(bx)), int(round(by)))
-        cv2.line(c.img, p, q, c.c(rgb), t, cv2.LINE_AA)
+    return (px_, py_), (bx, by)
+
+
+def _leader(c: Canvas, pill, box, rgb, far: int) -> None:
+    """A thin line in the label's colour from a pill set away from its box to the box, ending
+    in a dot on the box, with a dark edge so it reads over any image. Drawn under every label."""
+    got = leader_line(pill, box, far)
+    if got is None:
+        return
+    p, q = ((int(round(x)), int(round(y))) for x, y in got)
+    t, r = c.px(3), c.px(5)
+    for rgb_, extra in ((DARK_TEXT, c.px(2)), (rgb, 0)):
+        cv2.line(c.img, p, q, c.c(rgb_), t + extra, cv2.LINE_AA)
+        cv2.circle(c.img, q, r + extra // 2, c.c(rgb_), -1, cv2.LINE_AA)
 
 
 def _edge_arrow(c: Canvas, layout: Layout, target):

@@ -18,6 +18,7 @@ from ramms_ui_tools.boxes import (
     box3d_corners,
     cuboid_edges,
     draw_items,
+    leader_line,
     overlaps,
     place_labels,
     project_box3d,
@@ -351,3 +352,13 @@ def test_frame_picker_uses_the_pose_at_the_frames_own_stamp_and_falls_back_to_th
     assert not p.pick(3.02).live  # one fresh frame: still the photo
     p.add(3.04, "frame 3.04")
     assert p.pick(3.05).image == "frame 3.04"  # two: live again
+
+
+def test_a_leader_only_for_a_label_away_from_its_box():
+    pill = (0, 0, 50, 20)
+    assert leader_line(pill, (0, 24, 50, 80), 10) is None  # just above its box: adjacent
+    assert leader_line(pill, (0, 100, 50, 150), 10) == ((25, 20), (25, 100))
+    assert leader_line(pill, (200, 0, 260, 20), 10) == ((50, 10), (200, 10))  # beside, far
+    # a pill below and right of its box: the line meets the box's bottom edge off its corner
+    (p, q) = leader_line((90, 200, 190, 220), (0, 100, 100, 150), 10)
+    assert q == (75, 150) and p == (90, 200)
