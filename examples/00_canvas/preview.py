@@ -42,7 +42,8 @@ HINTS = ("< > item", "hold > to exit")
 
 @dataclass(frozen=True)
 class CameraTag:
-    """A layer: a small pill at the right of the title band naming the camera. Above the bands
+    """A layer: a pill at the right of the title band naming the camera, 28 px (TEXT_MIN) white
+    on the backdrop colour (not blue: blue means something to choose). Above the bands
     (z > Z_BANDS) so it draws on the band; a plain frozen dataclass, so it pickles to a worker."""
 
     text: str = "wrist camera"
@@ -51,12 +52,12 @@ class CameraTag:
     def draw(self, canvas, layout) -> None:
         if not layout.title_h:
             return
-        px = canvas.px(22)
+        px = canvas.px(style.TEXT_MIN)  # the smallest text the guide allows
         w, h = canvas.text_size(self.text, px)
-        pw, ph = w + 2 * canvas.px(12), h + 2 * canvas.px(4)
+        pw, ph = w + 2 * canvas.px(14), h + 2 * canvas.px(5)
         x = canvas.w - canvas.px(20) - pw
         y = (layout.title_h - ph) / 2
-        canvas.pill(self.text, x, y, px, style.ITEM_BLUE, style.WHITE, pad=(12, 4))
+        canvas.pill(self.text, x, y, px, style.ROLE_BACKDROP, style.ROLE_TEXT, pad=(14, 5))
 
 
 class Script:
