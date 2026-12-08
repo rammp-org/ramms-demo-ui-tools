@@ -13,11 +13,24 @@ band, joystick hints, a scanning animation and an exit countdown. The panel besi
 (`capability_ui.RunUI`) carries the buttons. Taps on the feed come back to the engine with the
 pixel tapped.
 
+## Quick start
+
+```bash
+uv run --python 3.10 --with-editable . python examples/00_canvas/preview.py   # renders examples/00_canvas/out/
+uv run --python 3.10 --with-editable . --with pytest pytest                   # the tests
+uvx ruff check . && uvx ruff format --check .                                 # lint
+uv run --python 3.10 --with-editable . python tools/bench_gil.py              # draw time under GIL load
+```
+
+The package is `ramms_ui_tools` (`src/`): [docs/api.md](docs/api.md) has the API, the layer hook
+and the tap mapping; [docs/performance.md](docs/performance.md) has why frames are drawn in a
+worker process.
+
 ## Examples (planned)
 
 | #   | Example                | Shows                                                                                                    |
 | --- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
-| 0   | The feed as a canvas   | A square RammpUI-styled frame (title band, image area, info band), drawn on its own thread, previewed offline |
+| 0   | [The feed as a canvas](examples/00_canvas/) (done) | A square RammpUI-styled frame (title band, image area, info band), drawn on its own thread, previewed offline |
 | 1   | Tap to pick a mask     | One SAM 3 detect; a tap on the feed picks the mask under it; Confirm                                     |
 | 2   | Tap two corners        | Two taps make a box; the best SAM 3 mask in it, or a depth cut                                           |
 | 3   | Loading bars           | The panel's native bar (`panel_json.progress`), in-feed determinate and indeterminate bars, the heartbeat |
