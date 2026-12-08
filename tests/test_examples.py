@@ -27,3 +27,11 @@ def test_example_04_preview_renders(tmp_path):
     for name in ("moving.gif", "latency.gif", "before_after.gif", "boxes.png", "crowded.png"):
         size = (tmp_path / name).stat().st_size
         assert 10_000 < size < 320_000, (name, size)
+
+
+def test_example_05_preview_renders(tmp_path):
+    script = ROOT / "examples" / "05_control_guides" / "preview.py"
+    subprocess.run([sys.executable, str(script), "--out", str(tmp_path)], check=True, timeout=120)
+    for name in ("session.gif", "exit.gif", "states.png", "control_guides.png"):
+        size = (tmp_path / name).stat().st_size
+        assert 10_000 < size < 300_000, (name, size)
