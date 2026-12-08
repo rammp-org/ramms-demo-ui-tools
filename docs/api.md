@@ -8,8 +8,11 @@ them.
 
 | Module    | Names                                                                                                                           | Purpose                                                                               |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `style`   | `BAND`, `LETTERBOX`, `ITEM_BLUE`, `ACCENT_YELLOW`, `DARK_TEXT`, `WHITE`, `SCAN_GOLD`, `WARNING`, `ERROR`, `NOMINAL_H`           | RammpUI colour tokens (RGB) and the 720 px reference height                           |
-|           | `font(px)`, `text_alpha(text, px)`, `font_name()`                                                                               | Quicksand Bold (bundled); text rendered once per (string, size) and cached            |
+| `style`   | `ROLE_SELECTED`, `ROLE_ITEM`, `ROLE_SURFACE`, `ROLE_TEXT`, `ROLE_TEXT_ON_ACCENT`, `ROLE_PROGRESS`, `ROLE_EXIT`, ... (`ROLE_*`) | What each colour is for: draw with these ([STYLE_GUIDE.md](STYLE_GUIDE.md))           |
+|           | `BAND`, `LETTERBOX`, `ITEM_BLUE`, `ACCENT_YELLOW`, `DARK_TEXT`, `WHITE`, `SCAN_GOLD`, `SUCCESS`, `WARNING`, `ERROR`, `OFF`, ... | RammpUI colour tokens (RGB), each with its source                                     |
+|           | `TEXT_TITLE`, `TEXT_HINT`, `TEXT_LABEL`, `TEXT_MIN`, `BAND_H`, `NOMINAL_H`                                                      | Text sizes and band height in px at the 720 px reference height                       |
+|           | `contrast(a, b)`, `TEXT_PAIRS`, `NOT_TEXT_PAIRS`, `token(name)`, `hex_of(rgb)`                                                  | WCAG contrast; the text pairs the guide allows and forbids                            |
+|           | `font(px)`, `text_alpha(text, px)`, `font_name()`, `set_font(name)`, `font_choice()`                                            | Quicksand Bold (default) or Lexend SemiBold, bundled; text rendered once and cached   |
 | `frame`   | `Layout`, `compute_layout(...)`, `frame_size(...)`, `fit_region(...)`                                                           | The frame's geometry and the source / frame mapping (taps)                            |
 | `canvas`  | `Canvas`, `ARROWS`                                                                                                              | Drawing primitives in RammpUI's style, for layers                                     |
 | `render`  | `Overlay`, `Box`, `Countdown`, `render(...)`, `layout_for(...)`, `Layer`, `Z_*`                                                 | What a frame shows, drawing it, and the layer hook                                    |
@@ -76,10 +79,10 @@ class Bar:  # a determinate progress bar in the info band
         pad = canvas.px(24)
         x0, x1 = pad, canvas.w - pad
         yc, h = y0 + layout.info_h // 2, canvas.px(16)
-        canvas.round_rect(x0, yc - h // 2, x1, yc + h // 2, h // 2, style.LETTERBOX)
+        canvas.round_rect(x0, yc - h // 2, x1, yc + h // 2, h // 2, style.ROLE_PROGRESS_TRACK)
         xf = x0 + (x1 - x0) * min(max(self.fraction, 0.0), 1.0)
         if xf - x0 >= h:
-            canvas.round_rect(x0, yc - h // 2, xf, yc + h // 2, h // 2, style.ACCENT_YELLOW)
+            canvas.round_rect(x0, yc - h // 2, xf, yc + h // 2, h // 2, style.ROLE_PROGRESS)
 
 
 frame = render(
