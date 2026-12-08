@@ -72,7 +72,7 @@ class Session:
     GuideModel's events like a real engine's loop. Called once per frame, in time order."""
 
     def __init__(self, boxes):
-        self.boxes = boxes[:4]  # the top shelf
+        self.boxes = boxes  # both shelves: the dial finds the corner that hides none
         self.model = GuideModel(ENGINE)
         self.k = 1  # the selected item
         self.stage = "drive"
@@ -142,7 +142,7 @@ class Session:
         boxes = tuple(Box(b, label, i == self.k) for i, (b, label) in enumerate(self.boxes))
         name = self.boxes[self.k][1]
         if s == "choose":
-            return Overlay(title="Top shelf", boxes=boxes)
+            return Overlay(title="Pick an item", boxes=boxes)
         if s == "grab":
             return Overlay(title=f"{name.capitalize()} selected", boxes=boxes)
         return Overlay(title="Going home" if s == "home" else "")
@@ -150,13 +150,13 @@ class Session:
 
 def states(img, boxes) -> list[Overlay]:
     """Six states for the PNG, built with guide_for directly (no session)."""
-    bx = tuple(Box(b, label, i == 1) for i, (b, label) in enumerate(boxes[:4]))
+    bx = tuple(Box(b, label, i == 1) for i, (b, label) in enumerate(boxes))
     sel = Phase.select({LEFT: "item", RIGHT: "item"})
     shot = [
-        (guide_for(SHARED, sel, (0.62, 0.08), 0.0, engine=ENGINE), "Top shelf", bx),
+        (guide_for(SHARED, sel, (0.62, 0.08), 0.0, engine=ENGINE), "Pick an item", bx),
         (
             guide_for(SHARED, sel, (0.0, -0.9), 0.0, engine=ENGINE, countdown=("down", 0.6)),
-            "Top shelf",
+            "Pick an item",
             bx,
         ),
         (guide_for(SHARED, Phase.press("Grab"), (0.0, 0.0), 0.2, engine=ENGINE), "Can", bx),
@@ -166,7 +166,7 @@ def states(img, boxes) -> list[Overlay]:
             (),
         ),
         (guide_for(SHARED, Phase.let_go(), (0.01, 0.0), 0.0, engine=ENGINE, centred=0.55), "", ()),
-        (guide_for(ESTOP, sel, None, 0.0, engine=ENGINE), "Top shelf", ()),
+        (guide_for(ESTOP, sel, None, 0.0, engine=ENGINE), "Pick an item", ()),
     ]
     return [g.apply(Overlay(title=title, boxes=b)) for g, title, b in shot]
 

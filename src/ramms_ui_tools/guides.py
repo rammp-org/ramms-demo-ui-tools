@@ -3,13 +3,14 @@ overlay feed so the person in the chair always knows
 
     who has the stick     the chip in the title band: Driving (the chair) / Robot arm (the
                           engine's name) / Nobody (base idle, e-stop, no base status)
-    what each direction   the stick dial in a corner of the image: the live stick, each
-    does                  direction's meaning round it (dimmed: nothing; red: hold to exit)
+    what each direction   the stick dial in a corner of the image (the corner that hides the
+    does                  fewest boxes): the live stick, each direction's word round it
+                          ("item", "exit"; a dimmed arrow: nothing)
     what the engine       the info band: "Flick the joystick to choose", "Hold still",
     waits for             "Press Grab on the panel" (an arrow toward the panel), "Let go of the
                           joystick to drive" (a meter filling while the stick is centred)
-    how to get out        the red directions on the dial, and while one is held, the hold-to-
-                          exit countdown filling the band in the direction pushed
+    how to get out        the "exit" directions on the dial, and while one is held, the hold-
+                          to-exit countdown filling the band (yellow) in the direction pushed
 
 The state model is pure: guide_for(base, phase, stick, t, ...) -> Guide. GuideModel wraps it with
 the stick's gesture state (gestures.StickInput, gestures.Centred) so an engine passes its inputs
@@ -22,7 +23,9 @@ each loop and gets back the Guide to draw and the stick's events (step, exit, ce
 
 Layers (OwnerChip, StickDial, the band layers) follow render's rules: frozen module-level
 dataclasses, pure functions of their fields, so they draw the same in a worker process. Every
-size is px at 720 and scales with the frame. No ROS.
+size is px at 720 and scales with the frame; text is never under style.TEXT_MIN. Colours follow
+docs/STYLE_GUIDE.md: yellow only for a hold to exit (ROLE_EXIT), red only for a stop (ROLE_DANGER).
+No ROS.
 """
 
 from __future__ import annotations
@@ -34,6 +37,7 @@ from dataclasses import dataclass, replace
 import cv2
 import numpy as np
 
+from .boxes import Boxes, Item
 from .gestures import (
     ARROW,
     DIRECTIONS,
@@ -49,7 +53,18 @@ from .gestures import (
     direction,
 )
 from .render import Z_BANDS, Z_LAYER, Z_MESSAGE, Overlay
-from .style import ACCENT_YELLOW, BAND, DARK_TEXT, ERROR, ITEM_BLUE, LETTERBOX, WHITE
+from .style import (
+    ACCENT_PRESSED,
+    BAND,
+    DARK_TEXT,
+    ITEM_BLUE,
+    LETTERBOX,
+    ROLE_DANGER,
+    ROLE_EXIT,
+    TEXT_MIN,
+    TEXT_MUTED,
+    WHITE,
+)
 
 # ---------------------------------------------------------------- the base and who has the stick
 
@@ -69,7 +84,7 @@ MIB_STATES = {
 
 CHAIR, ARM, NOBODY = "chair", "arm", "nobody"  # who has the stick
 OWNER_TEXT = {CHAIR: "Driving", ARM: "Robot arm", NOBODY: "Nobody"}
-# NOBODY's reason per base state, and whether it is an alert (red chip)
+# NOBODY's reason per base state, and whether it is an alert (a red chip, ROLE_DANGER)
 _NOBODY = {
     IDLE: ("base idle", False),
     "initializing": ("base starting", False),
@@ -201,7 +216,7 @@ class Guide:
 
     owner: str  # CHAIR / ARM / NOBODY
     detail: str = ""  # the engine's name, or why nobody has the stick
-    alert: bool = False  # e-stop, base error: the chip is red
+    alert: bool = False  # e-stop, base error: the chip is red (ROLE_DANGER)
     kind: str = DRIVE  # the phase shown: DRIVE, SELECT, HOLD_STILL, PRESS, LET_GO or BLOCKED
     listening: bool = False  # the engine acts on the stick now
     stick: Sample | None = None  # the live stick, None: no fresh sample
@@ -215,14 +230,16 @@ class Guide:
     fire: float = 0.5  # gesture thresholds, for the dial's rings
     centred_max: float = 0.05
     panel_side: str = RIGHT  # where the touchscreen's button panel is, from the feed
-    dial_corner: str = RIGHT  # the dial's corner of the image: bottom left or bottom right
+    dial_corner: str = RIGHT  # the dial's preferred corner: bottom left or bottom right
 
     @property
     def owner_text(self) -> str:
         return OWNER_TEXT[self.owner]
 
-    def layers(self, title: str = "") -> tuple:
-        """The layers to draw: the chip (with `title` left of it), the dial, the band."""
+    def layers(self, title: str = "", avoid: tuple = (), top: bool = True) -> tuple:
+        """The layers to draw: the chip (with `title` left of it), the dial, the band. `avoid`:
+        boxes the dial should not hide ((x0, y0, x1, y1, weight), source px; avoid_boxes()),
+        `top`: whether the dial may use a top corner (not when a message pill is there)."""
         out = [OwnerChip(self.owner, self.detail, self.alert, title)]
         if self.kind in (SELECT, HOLD_STILL, PRESS, LET_GO):
             out.append(
@@ -235,6 +252,8 @@ class Guide:
                     self.centred_max,
                     self.centred if self.kind == LET_GO else None,
                     self.dial_corner,
+                    tuple(avoid),
+                    top,
                 )
             )
         band = self.band()
@@ -246,7 +265,7 @@ class Guide:
         """The info band's layer, or None when the guide leaves the band to the overlay."""
         if self.countdown is not None and self.kind in _TAKES_STICK:
             d, f = self.countdown
-            return FillBand(f"Hold {ARROW[d]} to exit", f, d, ACCENT_YELLOW, WHITE, DARK_TEXT)
+            return FillBand(f"Hold {ARROW[d]} to exit", f, d, ROLE_EXIT, WHITE, DARK_TEXT)
         if self.kind == LET_GO:
             return FillBand(self.text or LET_GO_TEXT, self.centred, RIGHT, ITEM_BLUE, WHITE, WHITE)
         if self.kind == PRESS:
@@ -264,14 +283,45 @@ class Guide:
     def apply(self, overlay: Overlay | None = None) -> Overlay:
         """`overlay` with the guide drawn on it: the title moves into the chip's layer (so a long
         title shrinks beside the chip), and when the guide takes the info band, the overlay's
-        hints and countdown are dropped and its message becomes a pill on the image."""
+        hints and countdown are dropped and its message becomes a pill on the image. The dial
+        takes the corner that hides the fewest of the overlay's boxes (avoid_boxes), and the
+        boxes' labels keep clear of it: Overlay.boxes become a boxes.Boxes layer (drawn the
+        same) and every Boxes layer gets the dial in its keep_out."""
         ov = overlay or Overlay()
-        layers = self.layers(ov.title)
+        extra = ()
         if self.band() is not None:
             extra = (MessagePill(ov.message),) if ov.message and not ov.hints else ()
             ov = replace(ov, hints=(), countdown=None, message="" if extra else ov.message)
-            layers += extra
-        return replace(ov, title="", layers=ov.layers + layers)
+        pill = bool(extra) or bool(ov.message and ov.hints)  # a message pill atop the image
+        layers = self.layers(ov.title, avoid_boxes(ov), top=not pill) + extra
+        dial = next((x for x in layers if isinstance(x, StickDial)), None)
+        own = ov.layers
+        if dial is not None:
+            own = tuple(
+                replace(x, keep_out=(*x.keep_out, dial)) if isinstance(x, Boxes) else x for x in own
+            )
+            if ov.boxes:
+                items = tuple(Item(b.xyxy, b.label, b.selected) for b in ov.boxes)
+                as_layer = Boxes(items, dim=False, offscreen=False, keep_out=(dial,))
+                own, ov = (as_layer, *own), replace(ov, boxes=())
+        return replace(ov, title="", layers=own + layers)
+
+
+def avoid_boxes(overlay: Overlay) -> tuple:
+    """The boxes in `overlay` the dial should not hide, as (x0, y0, x1, y1, weight) in source
+    px: Overlay.boxes and the items of any layer that has them (boxes.Boxes); the selected one
+    weighs SELECTED_WEIGHT."""
+    found = list(overlay.boxes)
+    for layer in overlay.layers:
+        found.extend(getattr(layer, "items", ()) or ())
+    out = []
+    for b in found:
+        xyxy = getattr(b, "xyxy", None)
+        if xyxy is None or len(xyxy) != 4:
+            continue
+        w = SELECTED_WEIGHT if getattr(b, "selected", False) else 1.0
+        out.append((*(float(v) for v in xyxy), w))
+    return tuple(out)
 
 
 def guide_for(
@@ -417,20 +467,15 @@ class GuideModel:
 Z_GUIDE_BAND = Z_BANDS + 1  # in the bands, over their built-in text
 Z_GUIDE_CHIP = Z_BANDS + 2
 Z_DIAL = Z_LAYER + 1  # on the image, over the boxes, under the bands and the message pill
-
-
-def mix(a, b, f: float):
-    """RGB `a` moved toward `b` by f in [0, 1]."""
-    return tuple(int(round(x + (y - x) * f)) for x, y in zip(a, b, strict=True))
-
-
-DIM = mix(BAND, WHITE, 0.38)  # a direction that does nothing, text on slate that matters less
-EXIT_INK = mix(ERROR, WHITE, 0.22)  # exit on slate: red-ish, readable
-CHIP_STYLE = {  # owner -> (fill, ink)
-    CHAIR: (ITEM_BLUE, WHITE),
-    ARM: (ACCENT_YELLOW, DARK_TEXT),
-    NOBODY: (LETTERBOX, WHITE),
+DIAL_TOLERANCE = 0.03  # the dial leaves its corner only for one hiding this much less (of its area)
+SELECTED_WEIGHT = 3.0  # covering the selected box costs this much more than another box
+# owner -> (fill, ink, outline or None); the word and the icon say who, not the colour
+CHIP_STYLE = {
+    CHAIR: (LETTERBOX, WHITE, WHITE),  # outlined: the chair drives
+    ARM: (ITEM_BLUE, WHITE, None),  # filled blue: the engine has the stick
+    NOBODY: (LETTERBOX, WHITE, TEXT_MUTED),  # dim outline: nobody
 }
+ALERT_STYLE = (ROLE_DANGER, WHITE, None)  # e-stop, base error: red fill, white text (5.0:1)
 
 
 def _icon(canvas, kind: str, cx: float, cy: float, size: int, ink) -> None:
@@ -471,9 +516,11 @@ def _icon(canvas, kind: str, cx: float, cy: float, size: int, ink) -> None:
 
 @dataclass(frozen=True)
 class OwnerChip:
-    """Who has the stick: a chip at the right of the title band ("joystick" caption, an icon,
-    the owner, the detail), and `title` at the left, shrunk to what is left. With no title band
-    the chip sits at the top right of the image area."""
+    """Who has the stick: a chip at the right of the title band (an icon, the owner and the
+    detail: "Robot arm · Fridge view", "Nobody · base idle"), and `title` at the left, shrunk to
+    what is left. Robot arm is filled blue, Driving outlined white, Nobody outlined dim, an
+    alert red (ROLE_DANGER); never yellow. Text 28 px; the detail is dropped before the title
+    would go under 28 px. With no title band the chip sits at the top right of the image area."""
 
     owner: str  # CHAIR / ARM / NOBODY
     detail: str = ""  # the engine's name, "base idle", "e-stop", ...
@@ -482,51 +529,37 @@ class OwnerChip:
     z: float = Z_GUIDE_CHIP
 
     def draw(self, canvas, layout) -> None:
-        fill, ink = CHIP_STYLE[self.owner]
-        if self.alert:
-            fill, ink = ERROR, WHITE
+        fill, ink, edge = ALERT_STYLE if self.alert else CHIP_STYLE[self.owner]
         in_band = layout.title_h > 0
         band_h = layout.title_h if in_band else canvas.px(78)
         top = 0 if in_band else layout.area[1] + canvas.px(8)
-        ch = int(band_h * 0.64)
+        ch = min(canvas.px(58), band_h - canvas.px(8))
         y0 = top + (band_h - ch) // 2
         main = OWNER_TEXT[self.owner]
-        px, dpx, icon = int(ch * 0.50), int(ch * 0.40), int(ch * 0.62)
-        pad, gap = canvas.px(14), canvas.px(8)
-        cap, cap_px, cap_gap = "joystick", canvas.px(18), canvas.px(10)
-        cap_w = canvas.text_size(cap, cap_px)[0]
+        px, icon = canvas.px(TEXT_MIN), int(ch * 0.6)
+        pad, gap = canvas.px(16), canvas.px(10)
         left, right = canvas.px(28), canvas.w - canvas.px(16)
         title = self.title if in_band else ""
-        # The title keeps at least 28 px (at 720): drop the caption, then the detail, first.
-        need = canvas.text_size(title, canvas.px(28))[0] + canvas.px(20) if title else 0
+        need = canvas.text_size(title, canvas.px(TEXT_MIN))[0] + canvas.px(20) if title else 0
 
-        def width(detail, caption):
-            w = pad + icon + gap + canvas.text_size(main, px)[0] + pad
-            w += gap + canvas.text_size(detail, dpx)[0] if detail else 0
-            return w + (cap_w + cap_gap if caption else 0)
+        def words(detail):
+            return f"{main} · {detail}" if detail else main
 
-        options = [(self.detail, in_band), (self.detail, False), ("", False)]
-        detail, caption = next(
-            (o for o in options if width(*o) <= right - left - need), options[-1]
-        )
-        x0 = right - width(detail, False)
-        if caption:
-            canvas.text_line(cap, x0 - cap_w - cap_gap, band_h, cap_px, DIM, top)
+        def width(detail):
+            return pad + icon + gap + canvas.text_size(words(detail), px)[0] + pad
+
+        detail = self.detail if self.detail and width(self.detail) <= right - left - need else ""
+        x0 = right - width(detail)
         canvas.round_rect(x0, y0, right, y0 + ch, ch // 2, fill)
-        if self.owner == NOBODY and not self.alert:  # an outlined chip: nobody
-            canvas.round_rect(x0, y0, right, y0 + ch, ch // 2, DIM, max(1, canvas.px(2)))
-        x = x0 + pad
+        if edge is not None:
+            canvas.round_rect(x0, y0, right, y0 + ch, ch // 2, edge, max(1, canvas.px(2)))
         glyph = "alert" if self.alert else self.owner  # CHAIR, ARM, NOBODY name their icons
-        _icon(canvas, glyph, x + icon / 2, y0 + ch / 2, icon, ink)
-        x += icon + gap
-        tw, th = canvas.text_size(main, px)
-        canvas.text(main, x, y0 + (ch - th) / 2, px, ink)
-        x += tw + gap
-        if detail:
-            dh = canvas.text_size(detail, dpx)[1]
-            canvas.text(detail, x, y0 + (ch - dh) / 2 + canvas.px(1), dpx, mix(ink, fill, 0.28))
+        _icon(canvas, glyph, x0 + pad + icon / 2, y0 + ch / 2, icon, ink)
+        text = words(detail)
+        th = canvas.text_size(text, px)[1]
+        canvas.text(text, x0 + pad + icon + gap, y0 + (ch - th) / 2, px, ink)
         if title:
-            room = x0 - (cap_w + cap_gap if caption else 0) - canvas.px(20) - left
+            room = x0 - canvas.px(20) - left
             if room > canvas.px(24):
                 tpx = canvas.fit_px(title, canvas.px(40), room)
                 canvas.text_line(title, left, band_h, tpx, WHITE)
@@ -535,8 +568,14 @@ class OwnerChip:
 @dataclass(frozen=True)
 class StickDial:
     """The stick and what each direction does: a gate (circle) with the live stick as a dot,
-    an arrow and a label each way (white: steps; red-ish: hold to exit; dimmed: nothing; the
-    direction pushed is highlighted), on a slate card in a bottom corner of the image.
+    an arrow and a word each way ("item", "exit"; a dimmed arrow and no word: nothing), on a
+    slate card in a corner of the image. The direction pushed gets a pill: RammpUI's pressed
+    blue for a step, yellow for an exit (the hold has started). Words are 28 px.
+
+    The card goes in the bottom corner `corner` unless another corner hides fewer of `avoid`'s
+    boxes ((x0, y0, x1, y1, weight) source px, from Guide.apply): bottom `corner`, the other
+    bottom corner, then the top corners (only when `top`). A corner is kept unless another
+    covers clearly less (DIAL_TOLERANCE of the card's area), so the card doesn't hop on noise.
 
     countdown: the hold-to-exit fraction (a yellow ring fills round the gate). let_go: LET_GO's
     centred fraction (a blue ring; the centre target drawn), None otherwise."""
@@ -549,35 +588,89 @@ class StickDial:
     centred_max: float = 0.05
     let_go: float | None = None
     corner: str = RIGHT
+    avoid: tuple = ()
+    top: bool = True
     z: float = Z_DIAL
 
-    def draw(self, canvas, layout) -> None:
-        ax0, ay0, ax1, ay1 = layout.area
-        if ax1 - ax0 < canvas.px(200) or ay1 - ay0 < canvas.px(200):
-            return
-        R = canvas.px(40)
-        lpx, arrow, gap, pad = canvas.px(21), canvas.px(14), canvas.px(5), canvas.px(10)
-        info = {d: (label, role) for d, label, role in self.meanings}
-        lab = {d: info.get(d, ("", "none"))[0] for d in DIRECTIONS}
-        lw = {d: (canvas.text_size(lab[d], lpx)[0] if lab[d] else 0) for d in DIRECTIONS}
+    def size(self, canvas) -> tuple[int, int]:
+        """The card's (width, height), frame px."""
+        R, lpx, arrow, gap, pad = self._sizes(canvas)
+        lab = {d: label for d, label, _ in self.meanings}
+        lw = [canvas.text_size(lab[d], lpx)[0] if lab.get(d) else 0 for d in (LEFT, RIGHT)]
         lh = canvas.text_size("Ag", lpx)[1]
-        side = max(lw[LEFT], lw[RIGHT], canvas.px(20)) + canvas.px(8)
-        W = 2 * (pad + side + gap + arrow + gap) + 2 * R
-        H = 2 * (pad + lh + arrow + 2 * gap) + 2 * R
-        margin = canvas.px(12)
-        x0 = ax1 - margin - W if self.corner == RIGHT else ax0 + margin
-        y0 = ay1 - margin - H
+        side = max(*lw, canvas.px(20)) + canvas.px(8)
+        return 2 * (pad + side + gap + arrow + gap) + 2 * R, 2 * (
+            pad + lh + arrow + 2 * gap
+        ) + 2 * R
+
+    @staticmethod
+    def _sizes(canvas):  # the gate's radius, the words' px, the arrows, gaps, the card's padding
+        return canvas.px(30), canvas.px(TEXT_MIN), canvas.px(14), canvas.px(5), canvas.px(8)
+
+    def place(self, canvas, layout) -> tuple[int, int] | None:
+        """The card's top-left (frame px), or None when the image area is too small for it."""
+        W, H = self.size(canvas)
+        ax0, ay0, ax1, ay1 = layout.area
+        m = canvas.px(12)
+        if ax1 - ax0 < W + 2 * m or ay1 - ay0 < H + 2 * m:
+            return None
+        near = ax1 - m - W if self.corner == RIGHT else ax0 + m
+        far = ax0 + m if self.corner == RIGHT else ax1 - m - W
+        spots = [(near, ay1 - m - H), (far, ay1 - m - H)]
+        if self.top:
+            spots += [(near, ay0 + m), (far, ay0 + m)]
+        if not self.avoid:
+            return spots[0]
+        sx0, sy0, sx1, sy1 = layout.shown
+        rects = []  # the boxes only: their labels keep clear of the card (Boxes.keep_out)
+        for x0, y0, x1, y1, w in self.avoid:
+            fx0, fy0, fx1, fy1 = layout.box_to_frame((x0, y0, x1, y1))
+            fx0, fx1 = sorted((fx0, fx1))
+            fy0, fy1 = sorted((fy0, fy1))
+            r = (max(fx0, sx0), max(fy0, sy0), min(fx1, sx1), min(fy1, sy1))
+            if r[2] > r[0] and r[3] > r[1]:
+                rects.append((*r, w))
+
+        def cost(spot):
+            x, y = spot
+            total = 0.0
+            for x0, y0, x1, y1, w in rects:
+                ox = min(x + W, x1) - max(x, x0)
+                oy = min(y + H, y1) - max(y, y0)
+                if ox > 0 and oy > 0:
+                    total += w * ox * oy
+            return total
+
+        costs = [cost(p) for p in spots]
+        best = min(costs) + DIAL_TOLERANCE * W * H
+        return next(p for p, c in zip(spots, costs, strict=True) if c <= best)
+
+    def rect(self, canvas, layout):
+        """The card's (x0, y0, x1, y1), frame px, or None: what box labels keep clear of."""
+        spot = self.place(canvas, layout)
+        if spot is None:
+            return None
+        W, H = self.size(canvas)
+        return (spot[0], spot[1], spot[0] + W, spot[1] + H)
+
+    def draw(self, canvas, layout) -> None:
+        spot = self.place(canvas, layout)
+        if spot is None:
+            return
+        x0, y0 = spot
+        W, H = self.size(canvas)
+        R, lpx, arrow, gap, _ = self._sizes(canvas)
+        info = {d: (label, role) for d, label, role in self.meanings}
         canvas.round_rect(x0, y0, x0 + W, y0 + H, canvas.px(18), BAND)
         cx, cy = x0 + W // 2, y0 + H // 2
         img, aa = canvas.img, cv2.LINE_AA
         cv2.circle(img, (cx, cy), R, canvas.c(LETTERBOX), -1, aa)
-        cv2.circle(img, (cx, cy), R, canvas.c(DIM), max(1, canvas.px(2)), aa)
-        fire_ring = canvas.c(mix(LETTERBOX, DIM, 0.6))  # where a flick fires
-        if self.stick is not None:
-            cv2.circle(img, (cx, cy), max(2, int(R * self.fire)), fire_ring, 1, aa)
+        cv2.circle(img, (cx, cy), R, canvas.c(TEXT_MUTED), max(1, canvas.px(2)), aa)
+        if self.stick is not None:  # where a flick fires
+            cv2.circle(img, (cx, cy), max(2, int(R * self.fire)), canvas.c(BAND), 1, aa)
         ring_r, ring_t = R + canvas.px(5), canvas.px(5)
         if self.countdown is not None:
-            _arc(canvas, cx, cy, ring_r, ring_t, self.countdown, ACCENT_YELLOW)
+            _arc(canvas, cx, cy, ring_r, ring_t, self.countdown, ROLE_EXIT)
         if self.let_go is not None:
             _arc(canvas, cx, cy, ring_r, ring_t, self.let_go, ITEM_BLUE)
             r = max(canvas.px(7), int(R * self.centred_max))
@@ -589,9 +682,9 @@ class StickDial:
     def _direction(self, canvas, d, meaning, cx, cy, R, lpx, a, gap) -> None:
         label, role = meaning
         hot = self.active == d and role != "none"
-        colour = {"step": WHITE, "exit": EXIT_INK, "none": DIM}[role]
-        if hot:
-            colour = ERROR if role == "exit" else ACCENT_YELLOW
+        colour = TEXT_MUTED if role == "none" else WHITE
+        if hot and role == "exit":
+            colour = ROLE_EXIT
         r = R + gap + canvas.px(6)  # the arrow's near edge, past the countdown ring
         ux, uy = {LEFT: (-1, 0), RIGHT: (1, 0), UP: (0, -1), DOWN: (0, 1)}[d]
         ax = cx + ux * (r + a / 2) - a / 2
@@ -608,18 +701,21 @@ class StickDial:
             tx = cx - tw / 2
             ty = cy - far - th if uy < 0 else cy + far
         if hot:
-            fill, ink = (ERROR, WHITE) if role == "exit" else (ACCENT_YELLOW, DARK_TEXT)
+            fill, ink = (ROLE_EXIT, DARK_TEXT) if role == "exit" else (ACCENT_PRESSED, WHITE)
             p = canvas.px(4)
             canvas.round_rect(tx - p, ty, tx + tw + p, ty + th, th // 2, fill)
             canvas.text(label, tx, ty, lpx, ink)
         else:
-            canvas.text(label, tx, ty, lpx, colour)
+            canvas.text(label, tx, ty, lpx, WHITE)
 
     def _dot(self, canvas, cx, cy, R) -> None:
-        if self.stick is None:
-            px = canvas.px(13)
+        if self.stick is None:  # a pill over the gate: the words at 28 px are wider than it
+            px = canvas.px(TEXT_MIN)
             w, h = canvas.text_size("no signal", px)
-            canvas.text("no signal", cx - w / 2, cy - h / 2, px, DIM)
+            p, q = canvas.px(12), canvas.px(4)
+            x0, y0 = cx - w / 2 - p, cy - h / 2 - q
+            canvas.round_rect(x0, y0, cx + w / 2 + p, cy + h / 2 + q, h // 2 + q, LETTERBOX)
+            canvas.text("no signal", cx - w / 2, cy - h / 2, px, WHITE)
             return
         x, y = (min(max(float(v), -1.0), 1.0) for v in self.stick)
         m = math.hypot(x, y)
@@ -628,8 +724,6 @@ class StickDial:
         colour = WHITE
         if self.let_go is not None and m <= self.centred_max:
             colour = ITEM_BLUE
-        elif max(abs(x), abs(y)) >= self.fire:
-            colour = ACCENT_YELLOW
         p = (int(round(cx + x * R)), int(round(cy - y * R)))
         cv2.circle(canvas.img, p, canvas.px(10), canvas.c(BAND), -1, cv2.LINE_AA)
         cv2.circle(canvas.img, p, canvas.px(8), canvas.c(colour), -1, cv2.LINE_AA)
@@ -661,7 +755,7 @@ class FillBand:
     text: str
     fraction: float
     toward: str = RIGHT
-    fill: tuple = ACCENT_YELLOW
+    fill: tuple = ROLE_EXIT
     ink: tuple = WHITE
     ink_on: tuple = DARK_TEXT
     z: float = Z_GUIDE_BAND
@@ -704,7 +798,7 @@ def _fit_hint(canvas, text, px, max_w) -> int:
 @dataclass(frozen=True)
 class PressBand:
     """Waiting for a panel button: "Press [Grab] on the panel" (the button drawn as RammpUI's
-    blue button) and a yellow arrow toward the panel, nudging with `beat` (0..1)."""
+    blue button) and a white arrow toward the panel, nudging with `beat` (0..1)."""
 
     button: str
     side: str = RIGHT  # where the panel is from the feed: LEFT, RIGHT, UP, DOWN
@@ -738,7 +832,7 @@ class PressBand:
         ym = (y0 + y1) / 2.0
         nudge = canvas.px(6) * math.sin(2 * math.pi * self.beat)
         if self.side == LEFT:
-            canvas.arrow("<", x - nudge, ym, a, ACCENT_YELLOW)
+            canvas.arrow("<", x - nudge, ym, a, WHITE)
             x += a + gap
         for s, pill in parts:
             tw, th = canvas.text_size(s, px)
@@ -754,13 +848,13 @@ class PressBand:
         if self.side != LEFT:
             tok = {RIGHT: ">", UP: "^", DOWN: "v"}[self.side]
             dx, dy = {RIGHT: (nudge, 0), UP: (0, -nudge), DOWN: (0, nudge)}[self.side]
-            canvas.arrow(tok, x + dx, ym + dy, a, ACCENT_YELLOW)
+            canvas.arrow(tok, x + dx, ym + dy, a, WHITE)
 
 
 @dataclass(frozen=True)
 class MessageBand:
     """The info band with one line, centred, shrunk to fit; `icon` ("hold", "alert" or "")
-    before it. "alert" makes the band red."""
+    before it, white. "alert" makes the band red (ROLE_DANGER: white text on it is 5.0:1)."""
 
     text: str
     icon: str = ""
@@ -771,7 +865,7 @@ class MessageBand:
         if rows is None:
             return
         y0, y1 = rows
-        canvas.band(y0, y1, ERROR if self.icon == "alert" else BAND)
+        canvas.band(y0, y1, ROLE_DANGER if self.icon == "alert" else BAND)
         if not self.text:
             return
         size = canvas.px(28) if self.icon else 0
@@ -781,8 +875,7 @@ class MessageBand:
         x = (canvas.w - tw - size - gap) / 2.0
         ym = (y0 + y1) / 2.0
         if self.icon:
-            ink = WHITE if self.icon == "alert" else ACCENT_YELLOW
-            _icon(canvas, self.icon, x + size / 2, ym, size, ink)
+            _icon(canvas, self.icon, x + size / 2, ym, size, WHITE)
         canvas.text(self.text, x + size + gap, ym - th / 2, px, WHITE)
 
 
@@ -826,6 +919,7 @@ __all__ = [
     "SELECT",
     "SHARED",
     "StickDial",
+    "avoid_boxes",
     "base_state",
     "guide_for",
     "owner_of",

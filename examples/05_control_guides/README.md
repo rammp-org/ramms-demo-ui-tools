@@ -11,12 +11,20 @@ back. At every moment the driver must be able to answer four questions from the 
 
 | Question                           | Where the guide answers it                                                                                                                                                                                            |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Who has the stick now?             | The chip at the right of the title band: **Driving** (blue, a wheel: the chair), **Robot arm** and the engine's name (yellow, an arm), **Nobody** and why (outlined: base idle; red: e-stop, base error)              |
-| What does each direction do?       | The stick dial in a bottom corner of the image: the live stick as a dot in its gate, an arrow and a label each way. White: a flick steps. Red: hold to exit. Dimmed: nothing. The direction pushed is highlighted |
+| Who has the stick now?             | The chip at the right of the title band, an icon and words at 28 px: **Driving** (outlined white, a wheel: the chair), **Robot arm · Fridge view** (filled blue, an arm), **Nobody · base idle** (outlined dim), **Nobody · e-stop** (red, `ROLE_DANGER`). Never yellow: the words say who |
+| What does each direction do?       | The stick dial in the image corner that hides the fewest boxes: the live stick as a dot in its gate, an arrow and a word each way ("item": a flick steps; "exit": hold to exit; a dimmed arrow and no word: nothing). The direction pushed gets a pill: RammpUI's pressed blue for a step, yellow for an exit (the hold has begun) |
 | What is the engine waiting for?    | The info band: "Flick the joystick to choose", "Hold still", "Press **Grab** on the panel" with an arrow toward the panel, "Let go of the joystick to drive" with a meter filling while the stick is centred       |
-| How do I get out?                  | The red directions on the dial. Held, the band becomes the countdown "Hold ◀ to exit", filling toward the push (left fills leftward, right rightward, up and down outward from the centre), and a ring fills round the dial's gate |
+| How do I get out?                  | The "exit" directions on the dial. Held, the band becomes the countdown "Hold ◀ to exit", filling toward the push (left fills leftward, right rightward, up and down outward from the centre), and a ring fills round the dial's gate |
 
 ![Six states: choosing, holding down to exit, waiting for Grab, hold still, let go to drive, e-stop](out/states.png)
+
+**Where the dial goes.** The dial's words are 28 px like all text, so its card is about 260 x
+195 px of the 720 px frame. `Guide.apply` passes the overlay's boxes to it (`avoid_boxes`); it
+takes the bottom corner you ask for (`dial_corner`) unless another corner (the other bottom one,
+then the top ones, not when a message pill is at the top) covers clearly fewer boxes, the
+selected box weighing 3. Box labels keep clear of the card: `apply` turns `Overlay.boxes` into a
+`boxes.Boxes` layer (drawn the same) and adds the dial to every Boxes layer's `keep_out`. With
+both shelves boxed, as in the images, it sits top right, in the letterbox above the shelf.
 
 RammpUI has its own on-screen stick widget, which can mirror what the drive is commanded
 ("Sticks follow the robot"). The guide complements it and does not redraw the chair's drive: it
@@ -128,4 +136,7 @@ fridge_peering_mode's `base_shared.SharedBase` does all of this (`enter`, `check
 uv run --python 3.10 --with-editable . python examples/05_control_guides/preview.py --process
 ```
 
-The red is `style.ERROR`, which is provisional (not yet sampled from RammpUI).
+Colours follow the [style guide](../../docs/STYLE_GUIDE.md): yellow only for the selected box and
+a hold to exit (the countdown band, the ring round the gate, the pushed exit's pill); red only for
+a stop (`ROLE_DANGER`, white text 5.0:1); the arrow toward the panel and the hold-still icon are
+white.

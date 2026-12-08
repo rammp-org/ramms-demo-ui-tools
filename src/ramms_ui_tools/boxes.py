@@ -88,9 +88,13 @@ class Boxes:
     dim: bool = True  # when an item is selected, the others fade
     scores: bool = False  # the score after each label
     offscreen: bool = True  # a selected item off the shown image: an arrow at the edge toward it
+    # things drawn over the image that labels must keep clear of: objects with
+    # rect(canvas, layout) -> (x0, y0, x1, y1) frame px or None (guides.StickDial's card)
+    keep_out: tuple = ()
     z: float = Z_BOXES
 
     def draw(self, canvas: Canvas, layout: Layout) -> None:
+        rects = (k.rect(canvas, layout) for k in self.keep_out)
         draw_items(
             canvas,
             layout,
@@ -99,6 +103,7 @@ class Boxes:
             dim=self.dim,
             scores=self.scores,
             offscreen=self.offscreen,
+            keep_out=tuple(r for r in rects if r is not None),
         )
 
 
@@ -114,9 +119,11 @@ def draw_items(
     dim: bool = True,
     scores: bool = False,
     offscreen: bool = True,
+    keep_out: Sequence = (),
 ) -> list:
-    """Draw `items` (see Boxes). Returns each item's label pill rectangle (frame px) or None
-    (no label, off the shown image with no arrow, or no free room), in `items`' order."""
+    """Draw `items` (see Boxes); no label touches a `keep_out` rectangle (frame px). Returns
+    each item's label pill rectangle (frame px) or None (no label, off the shown image with no
+    arrow, or no free room), in `items`' order."""
     sx0, sy0, sx1, sy1 = layout.shown
     on, arrows = [], {}  # indices drawn as boxes; index -> arrow (tip, direction)
     frame_boxes = []
@@ -191,6 +198,7 @@ def draw_items(
         scale=layout.s,
         weights=weights,
         own_blocks=own_blocks,
+        keep_out=keep_out,
     )
     pills = [None] * len(items)
     placed = {}
@@ -365,6 +373,7 @@ def place_labels(
     scale: float = 1.0,
     weights=None,
     own_blocks=None,
+    keep_out=(),
 ) -> list:
     """Label pill positions, no two touching (`gap` px apart), all inside `bounds`.
 
@@ -375,6 +384,7 @@ def place_labels(
     scale       frame px per px at 720 (costs are in px at 720)
     weights     for each anchor, the cost per unit of pill area over it (default _OVER_BOX)
     own_blocks  for each, whether its own anchor counts as an obstacle too (an arrow's label)
+    keep_out    rectangles no pill may touch, as if already placed (a control guide's card)
 
     Returns, for each, ((x0, y0, x1, y1), alternative index) or None. Greedy and deterministic.
     """
@@ -383,7 +393,7 @@ def place_labels(
     W = np.full(n, _OVER_BOX) if weights is None else np.asarray(weights, np.float64)
     own = np.zeros(n, bool) if own_blocks is None else np.asarray(own_blocks, bool)
     bx0, by0, bx1, by1 = (float(v) for v in bounds)
-    placed = np.empty((0, 4))
+    placed = np.asarray(keep_out, np.float64).reshape(-1, 4)
     out: list = [None] * n
     for i in range(n) if order is None else order:
         if not sizes[i]:

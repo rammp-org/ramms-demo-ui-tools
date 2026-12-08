@@ -2,11 +2,13 @@
 render at 480 and 720, the direction-aware countdown)."""
 
 import pickle
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from ramms_ui_tools import Overlay, render, style
+from ramms_ui_tools import Box, Canvas, Overlay, layout_for, render, style
+from ramms_ui_tools.boxes import Boxes, draw_items
 from ramms_ui_tools.gestures import DIRECTIONS, DOWN, LEFT, RIGHT, UP, Event
 from ramms_ui_tools.guides import (
     ARM,
@@ -272,9 +274,10 @@ def test_apply_moves_title_and_message_and_drops_band_text():
 @pytest.mark.parametrize(
     "owner,alert,colour",
     [
-        (ARM, False, style.ACCENT_YELLOW),
-        (CHAIR, False, style.ITEM_BLUE),
-        (NOBODY, True, style.ERROR),
+        (ARM, False, style.ITEM_BLUE),
+        (CHAIR, False, style.LETTERBOX),  # outlined
+        (NOBODY, False, style.LETTERBOX),
+        (NOBODY, True, style.DANGER),
     ],
 )
 def test_chip_colour_per_owner(owner, alert, colour):
@@ -282,7 +285,48 @@ def test_chip_colour_per_owner(owner, alert, colour):
     out = render(img, Overlay(layers=(OwnerChip(owner, "x", alert),)), bgr=False, **SQ)
     title = out[:78]
     assert count(title, colour) > 2000
-    assert count(out[78:], colour) == 0
+    assert count(title, style.ACCENT_YELLOW) == 0  # yellow is the selection's
+    assert count(title, style.ERROR) == 0  # white on ERROR is 3.5:1
+
+
+@pytest.mark.parametrize("name", sorted(ALL_GUIDES))
+def test_guide_text_is_never_under_the_minimum(name, monkeypatch):
+    import ramms_ui_tools.canvas as canvas_mod
+
+    sizes = []
+    real = canvas_mod.text_alpha
+
+    def spy(text, px):
+        sizes.append((px, text))
+        return real(text, px)
+
+    monkeypatch.setattr(canvas_mod, "text_alpha", spy)
+    img, _ = stand_in(640, 360)
+    ov = ALL_GUIDES[name].apply(Overlay(title="Top shelf"))
+    render(img, ov, bgr=False, **SQ)
+    drawn = [(px, t) for px, t in sizes if t]
+    assert drawn and min(drawn)[0] >= style.TEXT_MIN, min(drawn)
+
+
+def test_dial_takes_the_corner_that_hides_fewest_boxes():
+    img, boxes = stand_in(640, 360)
+    ov = Overlay(title="Top shelf", boxes=())
+    g = ALL_GUIDES["select"]
+
+    def card_corner(overlay):
+        out = g.apply(overlay)
+        dial = next(x for x in out.layers if isinstance(x, StickDial))
+        lay = layout_for(img.shape, out, **SQ)
+        canvas = Canvas(np.zeros((720, 720, 3), np.uint8), False)
+        x, y = dial.place(canvas, lay)
+        return ("left" if x < 360 else "right", "top" if y < 360 else "bottom")
+
+    assert card_corner(ov) == ("right", "bottom")  # nothing to avoid: the preferred corner
+    right = (Box((440, 200, 630, 350), "jam"),)  # bottom right of the source
+    assert card_corner(replace(ov, boxes=right)) == ("left", "bottom")
+    both = right + (Box((10, 200, 200, 350), "egg box"),)
+    assert card_corner(replace(ov, boxes=both))[1] == "top"
+    assert card_corner(replace(ov, boxes=both, message="Hi"))[1] == "bottom"  # the pill's there
 
 
 @pytest.mark.parametrize("toward", DIRECTIONS)
@@ -315,8 +359,31 @@ def test_dial_shows_the_stick_and_the_exit_ring():
     pushed = StickDial(meanings, (0.9, 0.0), RIGHT, countdown=0.5)
     a = render(img, Overlay(layers=(still,)), bgr=False, **SQ)
     b = render(img, Overlay(layers=(pushed,)), bgr=False, **SQ)
-    assert count(b, style.ACCENT_YELLOW) > count(a, style.ACCENT_YELLOW) + 200  # ring + dot
-    assert count(b, style.ERROR) > 50  # the exit label highlighted red
+    assert count(b, style.ACCENT_YELLOW) > count(a, style.ACCENT_YELLOW) + 400  # ring + pill
+    assert count(a, style.ACCENT_YELLOW) == 0  # nothing held: no yellow
+    assert count(b, style.ERROR) == 0
+    stepped = render(
+        img, Overlay(layers=(StickDial(meanings, (-0.9, 0.0), LEFT),)), bgr=False, **SQ
+    )
+    assert count(stepped, style.ACCENT_PRESSED) > 200  # the step pushed: RammpUI's pressed blue
+    assert count(stepped, style.ACCENT_YELLOW) == 0
     left = render(img, Overlay(layers=(StickDial(meanings, C, corner=LEFT),)), bgr=False, **SQ)
     band = np.all(np.abs(left[300:640].astype(int) - style.BAND) <= 2, axis=-1)
     assert band[:, :360].sum() > 10 * band[:, 360:].sum()  # the card is bottom left
+
+
+def test_box_labels_keep_clear_of_the_dial():
+    img, boxes = stand_in(640, 360)
+    bx = tuple(Box(b, label, i == 1) for i, (b, label) in enumerate(boxes))
+    out = ALL_GUIDES["select"].apply(Overlay(title="Pick an item", boxes=bx))
+    assert out.boxes == ()  # moved into a Boxes layer, drawn the same
+    layer = next(x for x in out.layers if isinstance(x, Boxes))
+    dial = next(x for x in out.layers if isinstance(x, StickDial))
+    assert layer.keep_out == (dial,)
+    lay = layout_for(img.shape, out, **SQ)
+    canvas = Canvas(np.zeros((720, 720, 3), np.uint8), False)
+    card = dial.rect(canvas, lay)
+    pills = draw_items(canvas, lay, layer.items, dim=False, offscreen=False, keep_out=(card,))
+    for p in filter(None, pills):
+        assert p[2] <= card[0] or p[0] >= card[2] or p[3] <= card[1] or p[1] >= card[3]
+    assert pickle.loads(pickle.dumps(out)) == out
