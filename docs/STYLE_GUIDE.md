@@ -199,6 +199,10 @@ All engines on a robot must use the same one: this is the owner's choice, made o
 | Scan line        | `Overlay(scanning=phase, scan_text="Looking at the shelf")` | only while nothing is selectable; one sweep per 1.5 s (`SCAN_PERIOD_S` in the fridge feed)       |
 | Message pill     | `Overlay(message="Hold still")`                       | `BAND` pill at the top of the image; in the info band when there are no hints |
 | Progress bar     | a layer above `Z_BANDS` (docs/api.md, example 03)     | `ROLE_PROGRESS` on `ROLE_PROGRESS_TRACK`, 16 px tall, a word before it |
+| Checklist        | `progress.Checklist` (example 03)                     | backdrop card; done a tick, running a spinner (both `ROLE_PROGRESS`), white text for the running step; never yellow |
+| Leader line      | drawn by `Boxes` when a label is set away from its box | the label's colour, a dark edge, a dot on the box; under every label   |
+| Owner chip       | `guides.OwnerChip` (example 05)                       | right of the title band, icon + words at 28 px; arm blue, driving outlined, nobody dim, e-stop `ROLE_DANGER`; never yellow |
+| Stick dial       | `guides.StickDial` (example 05)                       | a slate card in the corner hiding fewest boxes; labels keep clear of it; words 28 px; yellow only on a held exit |
 
 RammpUI's own panels use large radii (card 44, section 28, control 22 Slate units,
 `RammsSettingsTheme.h`). The feed's pills are fully round, so they match without copying those.

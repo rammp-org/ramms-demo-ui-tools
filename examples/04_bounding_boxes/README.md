@@ -133,9 +133,10 @@ uv run --python 3.10 --with-editable . python examples/04_bounding_boxes/preview
 | Name                                                      | What                                                                                                              |
 | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `Item`                                                    | One box: `xyxy` (source px), `label`, `selected`, `score`, `mask`, `wire`, `key`                                  |
-| `Boxes`                                                   | A layer drawing Items: `outline` (`"rect"`, `"corners"`, `"auto"`), `dim`, `scores`, `offscreen`; z 20            |
+| `Boxes`                                                   | A layer drawing Items: `outline` (`"rect"`, `"corners"`, `"auto"`), `dim`, `scores`, `offscreen`, `keep_out` (things labels keep clear of, such as a control guide's dial); z 20 |
 | `draw_items(canvas, layout, items)`                       | The same, called directly; returns each label's rectangle (render's built-in boxes use it)                        |
 | `place_labels(anchors, sizes, bounds)`                    | The placement alone: pure geometry, greedy, deterministic                                                         |
+| `leader_line(pill, box, far)`                             | The leader from a label set away from its box to the middle half of the box's facing edge, or None when adjacent  |
 | `overlaps(rects, gap)`                                    | The pairs of rectangles closer than `gap` (for tests and checks)                                                  |
 | `Box3D`                                                   | An object's 3D box in S: `key`, `center`, `size`, `R`, `label`, `score`                                           |
 | `project_box3d(center, size, R, T_cam_S, K)`              | Its bounding rectangle on the image; edges cut at the near plane; None only when wholly behind                    |

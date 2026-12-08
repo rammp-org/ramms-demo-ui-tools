@@ -6,24 +6,31 @@ them.
 
 ## Modules
 
-| Module    | Names                                                                                                                           | Purpose                                                                               |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `style`   | `ROLE_SELECTED`, `ROLE_ITEM`, `ROLE_SURFACE`, `ROLE_TEXT`, `ROLE_TEXT_ON_ACCENT`, `ROLE_PROGRESS`, `ROLE_EXIT`, ... (`ROLE_*`) | What each colour is for: draw with these ([STYLE_GUIDE.md](STYLE_GUIDE.md))           |
-|           | `BAND`, `LETTERBOX`, `ITEM_BLUE`, `ACCENT_YELLOW`, `DARK_TEXT`, `WHITE`, `SCAN_GOLD`, `SUCCESS`, `WARNING`, `ERROR`, `OFF`, ... | RammpUI colour tokens (RGB), each with its source                                     |
-|           | `TEXT_TITLE`, `TEXT_HINT`, `TEXT_LABEL`, `TEXT_MIN`, `BAND_H`, `NOMINAL_H`                                                      | Text sizes and band height in px at the 720 px reference height                       |
-|           | `contrast(a, b)`, `TEXT_PAIRS`, `NOT_TEXT_PAIRS`, `token(name)`, `hex_of(rgb)`                                                  | WCAG contrast; the text pairs the guide allows and forbids                            |
-|           | `font(px)`, `text_alpha(text, px)`, `font_name()`, `set_font(name)`, `font_choice()`                                            | Lexend SemiBold (default) or Quicksand Bold, bundled; text rendered once and cached   |
-| `frame`   | `Layout`, `compute_layout(...)`, `frame_size(...)`, `fit_region(...)`                                                           | The frame's geometry and the source / frame mapping (taps)                            |
-| `canvas`  | `Canvas`, `ARROWS`                                                                                                              | Drawing primitives in RammpUI's style, for layers                                     |
-| `render`  | `Overlay`, `Box`, `Countdown`, `render(...)`, `layout_for(...)`, `Layer`, `Z_*`                                                 | What a frame shows, drawing it, and the layer hook                                    |
-| `pan`     | `crop(...)`, `CropTween`, `CropFollow`, `ease_in_out`                                                                           | A digital pan: which part of the source to show, moved smoothly                       |
-| `feed`    | `Feed`, `STAGES`                                                                                                                | The drawing thread: newest source + newest overlay, at a set rate, timed per stage    |
-| `process` | `ProcessRenderer`, `InProcessRenderer`, `make_renderer(process)`                                                                | Drawing in a worker process (off the GIL), or in-process, same interface              |
-| `ros`     | `image_array`, `image_data`, `image_msg`, `overlay_feed`, `subscribe_camera`, `tap_of`, `Heartbeat`                             | sensor_msgs/Image to and from numpy, the feed on an engine's ctx, taps, the heartbeat |
-| `preview` | `stand_in`, `write_png`, `write_gif`, `write_mp4`, `in_rammpui`, `time_frames`                                                  | Offline previews of a look, no robot                                                  |
+| Module     | Names                                                                                                                                                                     | Purpose                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `style`    | `ROLE_SELECTED`, `ROLE_ITEM`, `ROLE_SURFACE`, `ROLE_TEXT`, `ROLE_TEXT_ON_ACCENT`, `ROLE_PROGRESS`, `ROLE_EXIT`, ... (`ROLE_*`)                                            | What each colour is for: draw with these ([STYLE_GUIDE.md](STYLE_GUIDE.md))           |
+|            | `BAND`, `LETTERBOX`, `ITEM_BLUE`, `ACCENT_YELLOW`, `DARK_TEXT`, `WHITE`, `SCAN_GOLD`, `SUCCESS`, `WARNING`, `ERROR`, `OFF`, ...                                           | RammpUI colour tokens (RGB), each with its source                                     |
+|            | `TEXT_TITLE`, `TEXT_HINT`, `TEXT_LABEL`, `TEXT_MIN`, `BAND_H`, `NOMINAL_H`                                                                                                | Text sizes and band height in px at the 720 px reference height                       |
+|            | `contrast(a, b)`, `TEXT_PAIRS`, `NOT_TEXT_PAIRS`, `token(name)`, `hex_of(rgb)`                                                                                            | WCAG contrast; the text pairs the guide allows and forbids                            |
+|            | `font(px)`, `text_alpha(text, px)`, `font_name()`, `set_font(name)`, `font_choice()`                                                                                      | Lexend SemiBold (default) or Quicksand Bold, bundled; text rendered once and cached   |
+| `frame`    | `Layout`, `compute_layout(...)`, `frame_size(...)`, `fit_region(...)`                                                                                                     | The frame's geometry and the source / frame mapping (taps)                            |
+| `canvas`   | `Canvas`, `ARROWS`                                                                                                                                                        | Drawing primitives in RammpUI's style, for layers                                     |
+| `render`   | `Overlay`, `Box`, `Countdown`, `render(...)`, `layout_for(...)`, `Layer`, `Z_*`                                                                                           | What a frame shows, drawing it, and the layer hook                                    |
+| `pan`      | `crop(...)`, `CropTween`, `CropFollow`, `ease_in_out`                                                                                                                     | A digital pan: which part of the source to show, moved smoothly                       |
+| `feed`     | `Feed`, `STAGES`                                                                                                                                                          | The drawing thread: newest source + newest overlay, at a set rate, timed per stage    |
+| `process`  | `ProcessRenderer`, `InProcessRenderer`, `make_renderer(process)`                                                                                                          | Drawing in a worker process (off the GIL), or in-process, same interface              |
+| `ros`      | `image_array`, `image_data`, `image_msg`, `overlay_feed`, `subscribe_camera`, `tap_of`, `Heartbeat`                                                                       | sensor_msgs/Image to and from numpy, the feed on an engine's ctx, taps, the heartbeat |
+| `preview`  | `stand_in`, `write_png`, `write_gif`, `write_mp4`, `in_rammpui`, `time_frames`                                                                                            | Offline previews of a look, no robot                                                  |
+| `boxes`    | `Item`, `Boxes`, `draw_items`, `place_labels`, `leader_line`, `Box3D`, `project_box3d`, `cuboid_edges`, `reproject`, `BoxFollow`, `FramePicker`, ...                      | Labels that never collide, leaders, dimming; 3D boxes on a moving camera (example 04) |
+| `progress` | `panel_progress`, `FRACTION`, `PERCENT`, `Steps`, `StageTimer`, `estimate`, `ProgressBar`, `Shimmer`, `WaitPill`, `Checklist`                                             | The panel's progress dict and progress on the feed (example 03)                       |
+| `taps`     | `detect_on_frame`, `masks_from_labels`, `pick_mask`, `TwoCorners`, `best_in_box`, `depth_cut`, `MaskPicker`, `BoxPicker`, `MaskLayer`, `CornerBox`, `TapRipple`, `Finger` | Taps on the feed: pick a mask, box an object (examples 01, 02)                        |
+| `gestures` | `GestureParams`, `StickInput`, `Centred`, `FreshStick`, `Event`, `direction`, `LEFT`, `RIGHT`, `UP`, `DOWN`                                                               | The joystick as a selector: flicks, hold to exit, centred (pure)                      |
+| `guides`   | `Phase`, `GuideModel`, `guide_for`, `Guide`, `base_state`, `avoid_boxes`, `OwnerChip`, `StickDial`, `FillBand`, `PressBand`, `MessageBand`                                | Who has the stick, what each direction does, what the engine waits for (example 05)   |
 
-Everything in the first eight rows is also importable from `ramms_ui_tools` directly (`from
-ramms_ui_tools import Overlay, Box, render, Feed, ProcessRenderer, Layout, ...`).
+`style` and everything from `frame` to `process` are also importable from `ramms_ui_tools` directly (`from
+ramms_ui_tools import Overlay, Box, render, Feed, ProcessRenderer, Layout, ...`). `boxes`,
+`progress`, `taps`, `gestures` and `guides` are imported by module (`from ramms_ui_tools.guides
+import GuideModel, Phase`). Their layers follow the layer rules below: frozen, picklable, pure.
 
 ## The frame
 
@@ -186,3 +193,97 @@ renderer.close()
   caller. If the worker dies or doesn't answer within `timeout_s`, drawing falls back to
   in-process (`alive` becomes False, `fallback_reason` says why), unless `fallback=False`.
 - docs/performance.md has the numbers.
+
+## Boxes and labels (`boxes`)
+
+`Boxes(items, outline=, dim=, scores=, offscreen=, keep_out=)` is a layer at `Z_BOXES` that draws
+`Item(xyxy, label, selected, score, mask, wire, key)`s (source px). `render()`'s own
+`Overlay.boxes` use the same drawing with `dim=False, offscreen=False`.
+
+| Name                                         | What                                                                                       |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `place_labels(anchors, sizes, bounds, ...)`  | Every label placed together, greedy and deterministic: none touch, none leave `bounds`; `keep_out` rectangles are avoided too |
+| `leader_line(pill, box, far)`                | The line from a label set more than `far` px from its box to the middle half of the box's facing edge, or None |
+| `draw_items(canvas, layout, items, ...)`     | `Boxes.draw` without the layer; returns each label's rectangle                             |
+| `Box3D`, `project_box3d`, `cuboid_edges`, `reproject`, `scale_K` | A 3D box in a fixed frame S and its image on a camera with pose `T_cam_S` and intrinsics `K` |
+| `BoxFollow`, `LiveOrStill`, `FramePicker`    | Smoothing per object; drawing on the live frame or the photo; the newest frame whose pose is known |
+
+Drawing order: every outline, then every leader, then every label, so a leader never crosses a
+label. The selected item is `ROLE_SELECTED` with a thicker line and a 32 px label; the rest are
+`ROLE_ITEM`, faded when `dim` and something is selected. Example 04's README has the details.
+
+## Progress (`progress`)
+
+Fractions everywhere (0 to 1); only the panel converts.
+
+| Name                                              | What                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `panel_progress(fraction, scale=, phase=, message=, pausable=)` | The `progress` dict for `RunUI.send`, on a required scale: `FRACTION` (0-1, the bridge schema) or `PERCENT` (0-100) |
+| `Steps(names, expected_s)`                        | A multi-step action: `label(i)` ("2 of 4: Detecting"), `fraction(i, within)`, `panel(i, scale=)` |
+| `eased`, `estimate`                               | An estimated fraction from elapsed and expected seconds: never backwards, never 1 early |
+| `StageTimer(steps)`                               | Engine side, thread-safe: `begin(i)`, `next()`, `finish()`, `fraction()`, `elapsed()`  |
+| `ProgressBar(fraction, text, detail, place)`      | Layer: a bar in the info band (`BAND`) or slim at the image's foot (`IMAGE`)            |
+| `Shimmer(phase, text, detail, place)`             | Layer: an indeterminate bar                                                            |
+| `WaitPill(text, elapsed_s)`                       | Layer: "Waiting for SAM 3 · 4 s" with a spinner, at the image's bottom (or `TOP`)       |
+| `Checklist(steps, current, spin_s, failed)`       | Layer: done, running and to-do steps on a card at the image's top-left                 |
+
+Every fill and spinner is `ROLE_PROGRESS` on `ROLE_PROGRESS_TRACK`, never yellow. A band bar
+repaints the info band: leave the Overlay's hints and countdown empty.
+
+## Taps (`taps`)
+
+A tap arrives in frame pixels (see [Layout](#layout-geometry-and-taps)); everything here works in
+source pixels.
+
+| Name                                              | What                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `detect_on_frame(client, publisher, frame, prompts, ...)` | SAM 3's Detect on exactly the frame shown (published as its `image_topic`)      |
+| `plane_array(msg)`, `masks_from_labels(label_image, objects, shape)` | SAM 3's label image and objects as `Mask(mask, label, instance_id, score, box)`s |
+| `pick_mask(masks, xy, radius)`, `source_radius(layout)` | The smallest mask containing the tap, else the nearest within a fingertip (`Pick`) |
+| `TwoCorners`, `box_matches`, `best_in_box`, `depth_cut` | Two taps to a box; SAM 3's best mask in it, or a depth cut at its centre       |
+| `MaskPicker`, `BoxPicker`                         | Examples 01 and 02's state for an engine loop: `tap()`, `message()`, `layers(now)`      |
+| `Shape`, `shape_of(mask, ...)`                    | A mask as polygons: what the layers carry to the worker (bytes, not 300 kB)             |
+| `MaskLayer`, `TapRipple`, `CornerBox`, `Finger`   | Layers: the picked mask (yellow) and the others (blue outlines); the white ripple; the white two-corner box; a preview-only finger, under the bands |
+
+## Joystick gestures (`gestures`)
+
+Pure: samples `(x, y)` (x right, y up, in [-1, 1]) and monotonic seconds in, events out.
+
+| Name                                   | What                                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `GestureParams(fire, rearm, exit_hold_s, centred_max, centred_s)` | Thresholds (0.5, 0.2) and times (1.5 s, 0.5 s); checked on creation |
+| `StickInput(params)`                   | `update(sample, t, steps, exits)` -> `Event("step", d)` on a flick, `Event("exit", d)` after a hold; `countdown(t)`; `disarm()` |
+| `Centred(params)`                      | `update(sample, t)` -> True once centred `centred_s`; `fraction(t)`                        |
+| `FreshStick(timeout_s)`                | Thread-safe: a ROS callback `put(x, y, t)`s, the loop `get(t)`s the latest or None when stale |
+| `direction(x, y, threshold)`, `DIRECTIONS`, `ARROW` | The dominant direction past a threshold; the four names; each as a hint word ("<") |
+
+## Control guides (`guides`)
+
+The engine says what it needs (a `Phase`) and passes the base's state and the stick each loop:
+
+```python
+model = GuideModel("Fridge view", panel_side=DOWN)
+guide, event = model.update(
+    base_state(mib.system_state),
+    Phase.select({LEFT: "item", RIGHT: "item"}),
+    fresh_stick.get(now),
+    now,
+)
+feed.set_overlay(guide.apply(Overlay(title="Top shelf", boxes=boxes)))
+```
+
+| Name                                   | What                                                                                       |
+| -------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Phase.driving`, `.select(steps, exits)`, `.hold_still(text, exits)`, `.press(button, steps, exits)`, `.let_go()` | What the engine waits for; a phase that waits on the user must have an exit by the stick (R4) |
+| `GuideModel(engine, params, panel_side=, dial_corner=)` | `update(base, phase, stick, t)` -> `(Guide, Event or None)`; events only while the stick is the engine's |
+| `guide_for(base, phase, stick, t, ...)` | The same mapping without gesture state: pure, safe on the feed's thread                  |
+| `Guide.apply(overlay)`                 | The overlay with the guide's layers: the title moves into the chip's layer, the band is the guide's, `Overlay.boxes` become a `Boxes` layer that keeps its labels clear of the dial |
+| `base_state(system_state)`, `owner_of(base, engine)` | MibStatus's number to a name; who has the stick                              |
+| `avoid_boxes(overlay)`                 | The overlay's boxes as `(x0, y0, x1, y1, weight)`: what the dial should not hide           |
+| `OwnerChip`, `StickDial`, `FillBand`, `PressBand`, `MessageBand`, `MessagePill` | The layers                                         |
+
+`OwnerChip` sits at the right of the title band: Robot arm filled blue, Driving outlined white,
+Nobody outlined dim, an e-stop `ROLE_DANGER`. `StickDial` takes the bottom `dial_corner` unless
+another corner hides clearly fewer boxes (`DIAL_TOLERANCE`, the selected box weighs
+`SELECTED_WEIGHT`), never a top corner under a message pill. All their text is at least
+`style.TEXT_MIN`. Example 05's README has the state model and the base's wiring.

@@ -5,7 +5,9 @@
 Modules: style (tokens, fonts), frame (Layout: geometry and the tap mapping), canvas (drawing
 primitives), render (Overlay, Box, Countdown, render, the layer hook), pan (digital pan), feed
 (the drawing thread), process (rendering in a worker process), ros (Image conversion, the
-overlay feed on ROS, Heartbeat; imports ROS lazily).
+overlay feed on ROS, Heartbeat; imports ROS lazily). Imported by module, not re-exported: boxes
+(labels, 3D boxes), progress (bars, the panel's progress), taps (pick a mask, box an object),
+gestures (the joystick) and guides (control guides).
 """
 
 from . import style
