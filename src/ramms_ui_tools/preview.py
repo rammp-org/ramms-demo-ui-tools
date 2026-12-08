@@ -1,0 +1,123 @@
+"""Offline previews: a drawn stand-in for a camera image, frame sequences written as PNG, GIF or
+MP4, a frame pasted into a RammpUI screenshot, and frame timing. For the examples' preview.py
+scripts and for checking a look without the robot. No ROS.
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+# a stand-in scene, in px of a 640 x 360 image: (x0, y0, x1, y1, label, RGB)
+_ITEMS = (
+    (70, 120, 160, 228, "food container", (200, 90, 60)),
+    (200, 140, 260, 228, "can", (60, 140, 200)),
+    (300, 110, 410, 228, "food container", (90, 180, 90)),
+    (450, 150, 520, 228, "cup", (220, 220, 220)),
+    (130, 262, 230, 340, "bowl", (180, 120, 200)),
+    (380, 250, 470, 340, "cup", (230, 190, 80)),
+)
+
+
+def stand_in(width: int = 640, height: int = 360, *, bgr: bool = False):
+    """A dim two-shelf scene with six coloured objects, and their boxes: (image, [(xyxy, label)])
+    with boxes in the image's pixels. Deterministic."""
+    sx, sy = width / 640.0, height / 360.0
+    img = np.zeros((height, width, 3), np.uint8)
+    yy = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None, None]
+    img[:] = (np.array((46, 49, 56), np.float32) * (1.1 - 0.3 * yy)).astype(np.uint8)
+    cv2.rectangle(
+        img, (int(30 * sx), int(20 * sy)), (int(610 * sx), int(350 * sy)), (70, 74, 82), -1
+    )
+    for y in (232, 344):
+        cv2.rectangle(
+            img,
+            (int(30 * sx), int(y * sy)),
+            (int(610 * sx), int((y + 7) * sy)),
+            (150, 150, 152),
+            -1,
+        )
+    boxes = []
+    for x0, y0, x1, y1, label, rgb in _ITEMS:
+        xyxy = (x0 * sx, y0 * sy, x1 * sx, y1 * sy)
+        p0, p1 = (int(xyxy[0]), int(xyxy[1])), (int(xyxy[2]), int(xyxy[3]))
+        cv2.rectangle(img, p0, p1, rgb, -1)
+        cv2.rectangle(img, p0, p1, tuple(int(v * 0.6) for v in rgb), max(1, int(2 * sx)))
+        boxes.append((xyxy, label))
+    return (img[..., ::-1].copy() if bgr else img), boxes
+
+
+def write_png(frame: np.ndarray, path, *, bgr: bool = False) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(path), frame if bgr else cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))
+    return path
+
+
+def write_gif(frames, path, *, fps: float = 12.0, scale: float = 1.0, bgr: bool = False) -> Path:
+    """An animated GIF (looping) of RGB frames, optionally scaled down to keep it small. One
+    palette for the whole clip (from the first frame), so the bands do not flicker."""
+    from PIL import Image
+
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pics = []
+    for f in frames:
+        f = f[..., ::-1] if bgr else f
+        if scale != 1.0:
+            f = cv2.resize(f, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        pics.append(Image.fromarray(np.ascontiguousarray(f)))
+    pal = pics[0].quantize(colors=128, method=Image.Quantize.MEDIANCUT)
+    q = [p.quantize(palette=pal, dither=Image.Dither.NONE) for p in pics]
+    q[0].save(path, save_all=True, append_images=q[1:], duration=int(1000 / fps), loop=0)
+    return path
+
+
+def write_mp4(frames, path, *, fps: float = 24.0, bgr: bool = False) -> Path:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    h, w = frames[0].shape[:2]
+    vw = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+    for f in frames:
+        vw.write(f if bgr else cv2.cvtColor(f, cv2.COLOR_RGB2BGR))
+    vw.release()
+    return path
+
+
+def in_rammpui(frame: np.ndarray, screenshot, out, *, bgr: bool = False) -> Path | None:
+    """`frame` pasted into a RammpUI screenshot's square camera panel (the 1080 x 1920 portrait
+    layout: the image inside the white frame at x 50-1030, y 254-1234), scaled to fit as RammpUI
+    does. None when the screenshot can't be read or is smaller."""
+    shot = cv2.imread(str(screenshot))
+    if shot is None:
+        return None
+    x0, y0, side = 50, 254, 980
+    if shot.shape[0] < y0 + side or shot.shape[1] < x0 + side:
+        return None
+    fh, fw = frame.shape[:2]
+    s = side / float(max(fh, fw))
+    dw, dh = int(round(fw * s)), int(round(fh * s))
+    f = frame if bgr else cv2.cvtColor(frame, cv2.COLOR_RGB2BGR)
+    big = cv2.resize(f, (dw, dh), interpolation=cv2.INTER_LINEAR)
+    oy, ox = y0 + (side - dh) // 2, x0 + (side - dw) // 2
+    shot[oy : oy + dh, ox : ox + dw] = big
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    cv2.imwrite(str(out), shot)
+    return out
+
+
+def time_frames(fn, n: int = 60, warmup: int = 5) -> tuple[float, float, float]:
+    """(median, p95, max) ms of n calls of fn() after `warmup` (text caches filled)."""
+    for _ in range(warmup):
+        fn()
+    ts = []
+    for _ in range(n):
+        t = time.perf_counter()
+        fn()
+        ts.append(1000.0 * (time.perf_counter() - t))
+    ts.sort()
+    return ts[len(ts) // 2], ts[min(n - 1, int(0.95 * n))], ts[-1]

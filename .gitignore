@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+uv.lock
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.DS_Store
+# preview runs write here; the committed previews are named in examples/*/README.md
+/out/

@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ramms-ui-tools"
+version = "0.1.0"
+description = "Draw your own RammpUI-styled frames on a capability engine's camera overlay feed"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["numpy", "opencv-python-headless", "pillow"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ramms_ui_tools"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ramms_ui_tools"]
