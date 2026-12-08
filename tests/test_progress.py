@@ -255,10 +255,10 @@ def test_band_bar_fills_in_proportion_and_covers_the_band_text():
         for f in (0.0, 0.25, 0.5, 1.0)
     ]
     band = [f[H - 78 :] for f in frames]
-    yellow = [count(b, style.ACCENT_YELLOW) for b in band]
-    assert yellow[0] == 0
-    assert yellow[1] < yellow[2] < yellow[3]
-    assert yellow[2] == pytest.approx(yellow[3] / 2, rel=0.08)
+    filled = [count(b, style.ROLE_PROGRESS) for b in band]
+    assert filled[0] == 0
+    assert filled[1] < filled[2] < filled[3]
+    assert filled[2] == pytest.approx(filled[3] / 2, rel=0.08)
     # the band was repainted, so the message's text under it is gone
     clean = render(img, Overlay(layers=(ProgressBar(0.0),)), bgr=False, height=H, aspect=1.0)
     assert np.array_equal(frames[0][H - 78 :], clean[H - 78 :])
@@ -271,11 +271,11 @@ def test_image_bar_sits_at_the_image_areas_foot_and_band_falls_back_without_a_ba
     img = scene()
     ov = Overlay(layers=(ProgressBar(1.0, place=IMAGE),))
     out = render(img, ov, bgr=False, height=720, aspect=1.0)
-    rows = np.where(np.all(out == np.array(style.ACCENT_YELLOW, np.uint8), axis=-1).any(axis=1))[0]
+    rows = np.where(np.all(out == np.array(style.ROLE_PROGRESS, np.uint8), axis=-1).any(axis=1))[0]
     assert rows.min() >= 720 - 78 - 8 and rows.max() < 720 - 78
     no_band = Overlay(info_band=0, layers=(ProgressBar(1.0, place=BAND),))
     out = render(img, no_band, bgr=False, height=720, aspect=1.0)
-    rows = np.where(np.all(out == np.array(style.ACCENT_YELLOW, np.uint8), axis=-1).any(axis=1))[0]
+    rows = np.where(np.all(out == np.array(style.ROLE_PROGRESS, np.uint8), axis=-1).any(axis=1))[0]
     assert rows.max() == 719
     with pytest.raises(ValueError):
         render(img, Overlay(layers=(ProgressBar(0.5, place="left"),)), bgr=False, height=720)
@@ -287,9 +287,22 @@ def test_shimmer_moves_with_its_phase():
     for p in (0.2, 0.5, 0.8):
         out = render(img, Overlay(layers=(Shimmer(p),)), bgr=False, height=720, aspect=1.0)
         band = out[720 - 78 :].astype(int)
-        yellowness = band[..., 0] - band[..., 2]  # red minus blue: high on the yellow
-        cols.append(int(np.argmax(yellowness.max(axis=0))))
+        blueness = band[..., 2] - band[..., 0]  # blue minus red: high on the fill
+        cols.append(int(np.argmax(blueness.max(axis=0))))
     assert cols[0] < cols[1] < cols[2]
+
+
+def test_progress_is_never_yellow():  # yellow is the user's selection (docs/STYLE_GUIDE.md)
+    img = scene()
+    layers = (
+        ProgressBar(0.6, "2 of 4 · Detecting", "3 s"),
+        ProgressBar(0.6, "Moving", place=IMAGE),
+        WaitPill("Waiting for SAM 3", 4.0),
+        Checklist(("Planning", "Detecting", "Moving"), 1, spin_s=0.3),
+    )
+    out = render(img, Overlay(layers=layers), bgr=False, height=720, aspect=1.0)
+    assert count(out, style.ACCENT_YELLOW) == 0
+    assert count(out, style.ROLE_PROGRESS) > 0
 
 
 def test_layers_are_frozen():

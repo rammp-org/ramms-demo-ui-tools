@@ -277,7 +277,9 @@ class StageTimer:
 
 BAND, IMAGE = "band", "image"  # where a bar goes: the info band, or slim at the image area's foot
 BOTTOM, TOP = "bottom", "top"  # where a WaitPill goes in the image area
-MUTED = tuple(int(round(0.55 * a + 0.45 * b)) for a, b in zip(style.WHITE, style.BAND, strict=True))
+# Colours (docs/STYLE_GUIDE.md): the system working is ROLE_PROGRESS (blue), never yellow (the
+# user's selection). Quieter text is ROLE_TEXT_SECONDARY, so it sits on the backdrop only.
+FILL, TRACK = style.ROLE_PROGRESS, style.ROLE_PROGRESS_TRACK
 
 
 def _round_mask(w: int, h: int, r: int) -> np.ndarray:
@@ -310,27 +312,28 @@ def _track(canvas, layout, place: str):
 
 
 def _text_row(canvas, layout, place, text, detail, y_bar) -> None:
-    """The bar's text: in the band, a row above the track (detail right-aligned, muted); on the
-    image, a slate pill above the slim bar at the left (detail appended)."""
+    """The bar's text, 28 px or more at 720: in the band, a row above the track (detail
+    right-aligned); on the image, a slate pill above the slim bar at the left (detail
+    appended). White on slate: the guide allows no quieter text on the band."""
     if place == BAND:
         y0 = layout.height - layout.info_h
         row_h = y_bar - canvas.px(4) - y0
         pad = canvas.px(28)
         dw = 0
         if detail:
-            dpx = canvas.px(26)
+            dpx = canvas.px(style.TEXT_MIN)
             dw = canvas.text_size(detail, dpx)[0]
-            canvas.text_line(detail, canvas.w - pad - dw, row_h, dpx, MUTED, y0=y0)
+            canvas.text_line(detail, canvas.w - pad - dw, row_h, dpx, style.ROLE_TEXT, y0=y0)
         if text:
             room = canvas.w - 2 * pad - (dw + canvas.px(16) if dw else 0)
             px = canvas.fit_px(text, canvas.px(30), room)
-            canvas.text_line(text, pad, row_h, px, style.WHITE, y0=y0)
+            canvas.text_line(text, pad, row_h, px, style.ROLE_TEXT, y0=y0)
         return
     label = " · ".join(t for t in (text, detail) if t)
     if not label:
         return
     ax0, _, ax1, _ = layout.area
-    px = canvas.fit_px(label, canvas.px(24), (ax1 - ax0) - canvas.px(60))
+    px = canvas.fit_px(label, canvas.px(style.TEXT_MIN), (ax1 - ax0) - canvas.px(60))
     ph = canvas.text_size(label, px)[1] + 2 * canvas.px(6)
     canvas.pill(label, ax0 + canvas.px(14), y_bar - canvas.px(10) - ph, px, style.BAND, pad=(14, 6))
 
@@ -342,19 +345,20 @@ def _bar_layer(canvas, layout, place, text, detail, coverage) -> None:
         canvas.band(layout.height - layout.info_h, layout.height)  # over the band's own text
     mask = _round_mask(x1 - x0, y1 - y0, r)
     if where == BAND:
-        canvas.tint(mask, x0, y0, style.LETTERBOX, 1.0)
+        canvas.tint(mask, x0, y0, TRACK, 1.0)
     else:  # slate, so the track shows over the letterbox as well as over the image
-        canvas.tint(mask, x0, y0, style.BAND, 0.85)
-    canvas.tint(coverage(mask), x0, y0, style.ACCENT_YELLOW, 1.0)
+        canvas.tint(mask, x0, y0, style.ROLE_SURFACE, 0.85)
+    canvas.tint(coverage(mask), x0, y0, FILL, 1.0)
     _text_row(canvas, layout, where, text, detail, y0)
 
 
-def _spinner(canvas, cx, cy, r, turns: float, thickness: int, rgb=style.ACCENT_YELLOW) -> None:
-    """A ring with a 100-degree arc at `turns` (1.0 = one full turn) round it."""
+def _spinner(canvas, cx, cy, r, turns: float, thickness: int, track=TRACK) -> None:
+    """A ring (`track`) with a 100-degree ROLE_PROGRESS arc at `turns` (1.0 = one full turn)
+    round it. On the backdrop, pass track=ROLE_SURFACE so the ring shows."""
     c, rr = (int(round(cx)), int(round(cy))), int(round(r))
-    cv2.circle(canvas.img, c, rr, canvas.c(style.LETTERBOX), thickness, cv2.LINE_AA)
+    cv2.circle(canvas.img, c, rr, canvas.c(track), thickness, cv2.LINE_AA)
     a = (turns % 1.0) * 360.0 - 90.0
-    cv2.ellipse(canvas.img, c, (rr, rr), 0, a, a + 100, canvas.c(rgb), thickness, cv2.LINE_AA)
+    cv2.ellipse(canvas.img, c, (rr, rr), 0, a, a + 100, canvas.c(FILL), thickness, cv2.LINE_AA)
 
 
 # ---------------------------------------------------------------- layers
@@ -444,10 +448,12 @@ class WaitPill:
 
 @dataclass(frozen=True)
 class Checklist:
-    """The steps of a multi-step action on a card at the image area's top-left: done (a yellow
-    tick), current (a turning spinner, yellow text; a red cross when `failed`), to do (a hollow
-    ring, muted). `current` is the 0-based running step, len(steps) when all are done. `spin_s`:
-    seconds, turns the spinner once a second (the current step's elapsed time)."""
+    """The steps of a multi-step action on a card (the backdrop colour) at the image area's
+    top-left: done (a tick on a ROLE_PROGRESS disc, quieter text), current (a turning spinner in
+    ROLE_PROGRESS, white text; a red cross when `failed`), to do (a hollow ring, quieter text).
+    No yellow: the system working is not the user's selection. The icons, not the colours, say
+    which is which. Text 28 px. `current` is the 0-based running step, len(steps) when all are
+    done. `spin_s`: seconds, turns the spinner once a second (the current step's elapsed time)."""
 
     steps: tuple[str, ...]
     current: int
@@ -459,19 +465,21 @@ class Checklist:
         if not self.steps:
             return
         ax0, ay0, _, _ = layout.area
-        px, row, d = canvas.px(26), canvas.px(40), canvas.px(24)
+        px, row, d = canvas.px(style.TEXT_MIN), canvas.px(42), canvas.px(26)
         pad, gap = canvas.px(16), canvas.px(12)
         tw = max(canvas.text_size(s, px)[0] for s in self.steps)
         w, h = pad + d + gap + tw + pad, 2 * canvas.px(10) + row * len(self.steps)
         x, y = ax0 + canvas.px(16), ay0 + canvas.px(16)
-        canvas.tint(_round_mask(w, h, canvas.px(14)), x, y, style.BAND, 0.9)
+        canvas.tint(_round_mask(w, h, canvas.px(14)), x, y, style.ROLE_BACKDROP, 0.94)
+        edge = canvas.px(2)  # a slate edge, so the card shows on the letterbox too
+        canvas.round_rect(x, y, x + w - 1, y + h - 1, canvas.px(14), style.ROLE_SURFACE, edge)
         t = canvas.px(3)
         for i, name in enumerate(self.steps):
             cy = y + canvas.px(10) + row * i + row / 2.0
             cx = x + pad + d / 2.0
             c, r = (int(round(cx)), int(round(cy))), d // 2
             if i < self.current:
-                cv2.circle(canvas.img, c, r, canvas.c(style.ACCENT_YELLOW), -1, cv2.LINE_AA)
+                cv2.circle(canvas.img, c, r, canvas.c(FILL), -1, cv2.LINE_AA)
                 k = d / 24.0
                 pts = np.array(
                     [
@@ -484,23 +492,24 @@ class Checklist:
                     canvas.img,
                     [np.round(pts).astype(np.int32)],
                     False,
-                    canvas.c(style.DARK_TEXT),
+                    canvas.c(style.ROLE_TEXT),
                     t,
                     cv2.LINE_AA,
                 )
-                ink = style.WHITE
+                ink = style.ROLE_TEXT_SECONDARY
             elif i == self.current and self.failed:
                 cv2.circle(canvas.img, c, r, canvas.c(style.ERROR), -1, cv2.LINE_AA)
                 k = int(round(d * 0.2))
                 for s in (1, -1):
                     p0, p1 = (c[0] - k, c[1] - s * k), (c[0] + k, c[1] + s * k)
                     cv2.line(canvas.img, p0, p1, canvas.c(style.WHITE), t, cv2.LINE_AA)
-                ink = style.WHITE
+                ink = style.ROLE_TEXT
             elif i == self.current:
-                _spinner(canvas, cx, cy, r - t / 2.0, self.spin_s, t)
-                ink = style.ACCENT_YELLOW
+                _spinner(canvas, cx, cy, r - t / 2.0, self.spin_s, t, style.ROLE_SURFACE)
+                ink = style.ROLE_TEXT
             else:
-                cv2.circle(canvas.img, c, r - t // 2, canvas.c(MUTED), max(1, t - 1), cv2.LINE_AA)
-                ink = MUTED
+                ring = canvas.c(style.ROLE_TEXT_SECONDARY)
+                cv2.circle(canvas.img, c, r - t // 2, ring, max(1, t - 1), cv2.LINE_AA)
+                ink = style.ROLE_TEXT_SECONDARY
             th = canvas.text_size(name, px)[1]
             canvas.text(name, x + pad + d + gap, cy - th / 2.0, px, ink)

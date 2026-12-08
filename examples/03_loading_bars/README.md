@@ -24,10 +24,15 @@ The pieces are in `ramms_ui_tools.progress` (not re-exported from the package ro
 | `ProgressBar(fraction, text, detail, place)`            | layer: a determinate bar in the info band (`BAND`) or slim at the image's foot (`IMAGE`)  |
 | `Shimmer(phase, text, detail, place)`                   | layer: an indeterminate bar, a highlight sweeping along the track                          |
 | `WaitPill(text, elapsed_s)`                             | layer: "Waiting for SAM 3 · 4 s" with a spinner, at the image area's bottom (or `TOP`)    |
-| `Checklist(steps, current, spin_s, failed)`             | layer: done (tick), current (spinner), to do (hollow, muted), on a card at the top-left   |
+| `Checklist(steps, current, spin_s, failed)`             | layer: done (tick), current (spinner, white text), to do (hollow ring), on a card at the top-left |
 | `elapsed_label(s)`                                      | "4 s", "1 min 05 s"                                                                        |
 
 ![The bar variants: determinate and shimmer, in the band and at the image's foot](out/bars.gif)
+
+Colours follow the [style guide](../../docs/STYLE_GUIDE.md): every fill, spinner and done tick is
+`ROLE_PROGRESS` (RammpUI's light blue) on `ROLE_PROGRESS_TRACK`, never yellow, which is the
+user's selection. All text is 28 px or more at 720, white on slate, or `ROLE_TEXT_SECONDARY` on
+the checklist's backdrop-coloured card for the steps that are not running.
 
 ## Which one to use
 
