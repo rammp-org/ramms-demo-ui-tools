@@ -3,10 +3,12 @@
 Example touchscreen UIs for RAMMP capability engines, and the style guide every team follows when
 an engine draws its own frame on RammpUI's camera overlay.
 
-![One still from each example, 00 to 05](docs/img/showcase.png)
+![The building blocks: one still from each example, 00 to 05](docs/img/showcase.png)
 
-Contents: [The idea](#the-idea) · [Examples](#examples) · [Style guide](#style-guide) ·
-[Performance](#performance) · [Quick start](#quick-start) ·
+![The task examples: one still from each, 06 to 10](docs/img/showcase_tasks.png)
+
+Contents: [The idea](#the-idea) · [Examples](#examples) · [Task examples](#task-examples) ·
+[Style guide](#style-guide) · [Performance](#performance) · [Quick start](#quick-start) ·
 [Using it in an engine](#using-it-in-an-engine) · [Font](#font) ·
 [What's not verified yet](#whats-not-verified-yet)
 
@@ -39,7 +41,8 @@ The package is `ramms_ui_tools` (`src/`): numpy, OpenCV and PIL, no ROS at impor
 
 Each example has a pure module in the package, a `preview.py` that renders it offline on a drawn
 stand-in camera image, an `engine_snippet.py` showing the wiring in a `CapabilityEngine`, and a
-README.
+README. 00 to 05 are the building blocks; 06 to 10 ([Task examples](#task-examples)) put them
+together for whole kitchen tasks.
 
 ### 00 The feed as a canvas
 
@@ -118,6 +121,85 @@ Who has the joystick, what each direction does now, what the engine waits for, h
 
 [examples/05_control_guides](examples/05_control_guides/README.md)
 
+## Task examples
+
+Whole tasks, built from the blocks above and a task module or two in the package (08 shares
+07's).
+
+### 06 Peering into a microwave
+
+The arm looks into the open microwave, SAM 3 finds what is inside, the user picks one and presses
+Grab.
+
+![The arm looks in, three items appear, a flick picks the mug, a tap on the edge tab picks the food container, a flick picks the bowl, Grab](examples/06_microwave_peer/out/session.gif)
+
+- A dim cavity is lifted (`exposure.Lift`) on the camera image only, measured inside the
+  cavity's mask, so bands, boxes and the dial keep their colours.
+- Items out of view get tappable tabs at the image's edge; an item cut by the door frame gets
+  its box continued, dashed, past the cut.
+- "It may be hot" is a panel warning beside Grab, never a yellow thing in the image.
+
+[examples/06_microwave_peer](examples/06_microwave_peer/README.md)
+
+### 07 Feeding
+
+The arm brings a bite to the user's mouth; the screen's first job is that the user is never
+surprised.
+
+![One bite: a piece chosen by flick and tap, picked up, brought over, an open mouth, closer, the bite, back, Done eating by the stick, let go, driving](examples/07_feeding/out/feeding.gif)
+
+- The user may pick the piece (a tap or a flick); the engine's own pick is preselected, so Feed
+  a bite alone does what rammp-feeding does today.
+- The info band says what the arm is doing: coming over, waiting, coming to you, holding still,
+  moving away, with a track that shows how close it will come.
+- A word for the face camera (No face, Face seen, Mouth open), never a mesh on the face; any
+  direction held 0.5 s stops the arm.
+
+[examples/07_feeding](examples/07_feeding/README.md)
+
+### 08 Drinking
+
+The arm brings a cup to the mouth, holds it for a sip and takes it back, saying it stays level.
+
+![A drink: find the cup, grip and lift it, Give me a sip, the drink comes over level, a face, an open mouth, closer, the sip with its countdown, back, put the cup down, let go, driving](examples/08_drinking/out/drinking.gif)
+
+- The same approach band and stop as 07 (`transfer`), with the cup's words: "Coming over,
+  level", "Stopped, cup level".
+- "Back in 4 s" counts the sip down, so the cup never leaves the lips unannounced.
+- A stop holds where the arm is; putting the cup down is the user's choice, and it backs away
+  first.
+
+[examples/08_drinking](examples/08_drinking/README.md)
+
+### 09 Where on the table
+
+The arm holds an item; the user taps where on the table it goes, or steps through spots with the
+stick.
+
+![Taps refused in words, a tap that fits, two nudges, Place here, the place, on the table](examples/09_table_place/out/tap.gif)
+
+- The free area is shaded on the scene camera's image and the item's footprint drawn in
+  perspective where it would go.
+- A tap that doesn't fit says why in words: On the plate, Too close to the cup, Out of reach.
+- A tap is a ray to the table plane, stopped by anything standing on it, checked on a 1 cm
+  top-view grid.
+
+[examples/09_table_place](examples/09_table_place/README.md)
+
+### 10 Drive to a spot
+
+Shows the seated driver where to park the chair for a task, in words a power chair can follow.
+It never drives.
+
+![A simulated driver follows the words from 2 m away to the spot in front of the fridge: aim, drive, the zone on the floor, stop short, creep in, parked, Start](examples/10_drive_to_spot/out/drive.gif)
+
+- The spot is a yellow zone on the floor and on a chair-up mini-map; the band gives the next one
+  or two moves ("▶ turn right · ▲ 2 m forward").
+- The words never ask for a sideways move; a simulated driver parked from all 47 starts tried.
+- Parked is a tick and a word, and only then does the panel offer the task's button.
+
+[examples/10_drive_to_spot](examples/10_drive_to_spot/README.md)
+
 ## Style guide
 
 [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) is the rule set for every engine's frame, so the user
@@ -150,7 +232,7 @@ when drawn in a worker process (`make_renderer(process=True)`). Numbers and the 
 uv run --python 3.10 --with-editable . python examples/00_canvas/preview.py      # renders examples/00_canvas/out/
 uv run --python 3.10 --with-editable . python examples/05_control_guides/preview.py --process  # in a worker process
 uv run --python 3.10 --with-editable . python tools/render_style_guide.py         # docs/img/ for the guide
-uv run --python 3.10 --with-editable . python tools/render_showcase.py            # docs/img/showcase.png
+uv run --python 3.10 --with-editable . python tools/render_showcase.py            # docs/img/showcase*.png
 uv run --python 3.10 --with-editable . --with pytest pytest                      # the tests
 uvx ruff check . && uvx ruff format --check .                                    # lint
 uv run --python 3.10 --with-editable . python tools/bench_gil.py                 # draw time under GIL load
@@ -181,15 +263,28 @@ renderer starts. Both are bundled under the SIL OFL. All engines on a robot use 
 
 ## What's not verified yet
 
-- **No example has run on the robot.** The previews are offline on a drawn stand-in image; the
-  engine snippets need the RAMMP stack and aren't run by the tests. Only the fridge shelf view
-  they were taken from has run on the chair.
+- **No example has run on the robot or against the engines it is for** (rammp-feeding,
+  rammp-drinking, microwave_grab, place_container). The previews are offline on drawn stand-in
+  scenes, 10's driver is simulated, and the engine snippets need the RAMMP stack and aren't run
+  by the tests. Only the fridge shelf view they were taken from has run on the chair.
+- **Hooks the tasks assume don't exist yet**: rammp-feeding and rammp-drinking publish no stage
+  or face callbacks and use no stick; microwave_grab's `take_out` doesn't take a chosen item.
 - **SAM 3's mask encoding**: `masks_from_labels` reads `ObjectDetections.label_image` as a
-  mono16 / 16UC1 image of `mask_id`s, tested on synthetic messages only, not on a real Detect.
+  mono16 / 16UC1 image of `mask_id`s, tested on synthetic messages only. 06's cavity and item
+  prompts were not seen on the wrist camera.
 - **RammpUI's taps**: the `image_size` it reports and what counts as a tap (moved under 20 units,
-  lifted within 0.6 s) come from reading its source, not from the touchscreen.
+  lifted within 0.6 s) come from reading its source, not from the touchscreen. How it shows a
+  `style="warning"` panel (06) is not seen either.
 - **The touchscreen's physical size**, which the 28 px minimum rests on; the guide's table covers
   10 to 15.6 inch screens. Measure it before a demo depends on it.
+- **Numbers chosen, not measured with people**: the 0.5 s hold to stop near the face (07, 08),
+  the lift's gain and gamma (06), 10's fridge spot, tolerance and chair footprint. Whether a
+  seated driver reads 10's zone and map easily, and whether users want their own face on the
+  touchscreen (07, 08), are questions for users.
+- **Geometry from calibration**: 09's free area and 10's zone are only as good as the scene
+  camera's extrinsics; 09's "On the cup" for a tap on its side needs aligned depth.
+- **The feed after a Stop**: the orchestrator closes it when the action ends, so 07 and 08's
+  Stopped frame shows only while the run is alive.
 - **The worker process with a shorter switch interval** (`w+sw` in docs/performance.md) wasn't
   measured on abra.
 - RammpUI's own progress bar colour and its HUD's Lexend weight are assets, not code; the guide's

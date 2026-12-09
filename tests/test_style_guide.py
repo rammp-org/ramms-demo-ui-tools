@@ -26,7 +26,8 @@ def test_the_guide_links_its_images():
 def test_the_showcase_renders(tmp_path):
     script = ROOT / "tools" / "render_showcase.py"
     subprocess.run([sys.executable, str(script), "--out", str(tmp_path)], check=True, timeout=120)
-    size = (tmp_path / "showcase.png").stat().st_size
-    assert 30_000 < size < 300_000, size
     readme = (ROOT / "README.md").read_text()
-    assert "docs/img/showcase.png" in readme
+    for name in ("showcase.png", "showcase_tasks.png"):
+        size = (tmp_path / name).stat().st_size
+        assert 30_000 < size < 300_000, (name, size)
+        assert f"docs/img/{name}" in readme
