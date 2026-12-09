@@ -184,7 +184,8 @@ tolerance; the panel's sentence changes 4 times median, 5 at most
   `ParkModel` in a 20 Hz loop on TF's pose, the zone projected for each frame at its stamp in the
   Feed's hooks, the panel's sentence and the button, the hand-off. It needs the RAMMP stack and
   is not imported by the tests.
-- The package: `ramms_ui_tools.parking`.
+- The package: `ramms_ui_tools.parking` ([docs/api.md](../../docs/api.md#driving-to-a-spot-parking)). No core
+  module changed.
 
 ```bash
 uv run --python 3.10 --with-editable . python examples/10_drive_to_spot/preview.py
@@ -193,25 +194,3 @@ uv run --python 3.10 --with-editable . python examples/10_drive_to_spot/preview.
 Drawing a guided frame takes 2.3 ms median in-process (laptop, 720 x 720; 0.6 ms without the
 zone and map), `update` 0.03 ms, `floor_zone` 0.04 ms; the Overlay pickles to under 1 kB for the
 worker process.
-
-## API added (`ramms_ui_tools.parking`)
-
-| Name | What |
-| --- | --- |
-| `Pose2D(x, y, yaw)` | A pose on the floor: `a * b`, `inverse()`, `a.to(b)`, `points(xy)`, `matrix()`, `from_matrix(T)` |
-| `Footprint(back, front, right, left)`, `CHAIR` | The chair's outline in base_link (a Gen1.5 stand-in); `centre`, `corners()` |
-| `Face(x, y, yaw, width, depth, label)` | An object's front on the floor in W, outward normal heading `yaw`; `frame`, `outline()`, `edge()`, `moved(pose)` |
-| `face_from_front(origin, normal, width, into=True)` | A Face from a measured front (fridge_peering_mode's dicts: normal into the object) |
-| `face_from_box(center, size, R, toward)` | A Face from a 3D box in W: its vertical side facing `toward` |
-| `Spot(standoff, left, heading_deg, tolerance, reasons)` | Where the chair should stand by a Face; `goal(face, footprint)` → base_link in W |
-| `Tolerance(along, across, yaw_deg, exit)`, `Reason(short, sentence)`, `Reasons(far, close, left, right, turned)` | The good-enough zone; what stopping off it costs, per way |
-| `offset(pose, goal)` → `Offset(ahead, left, yaw)`, `toward(pose, goal)` | The chair off its spot in the spot's frame; the spot from the chair |
-| `ParkModel(spot, face, footprint, task=, ...)` | `update(pose or None, t)` → `Parking`: the words for a chair that can't move sideways, with the hysteresis above |
-| `Parking` | `state` (`NO_POSE`, `FAR`, `NEAR`, `SETTLING`, `PARKED`), `steps`, `hints`, `limit`, `sentence`, `say`, `offset`, `goal` / `face` in the chair's frame, `span`; `apply(overlay, zone, button=, panel_side=)`, `layers(zone)` |
-| `Step(kind, amount)`, `words(step)`, `metres(a)`, `turn_level(deg)`, `plain(hint)` | One move (`FORWARD`, `BACK`, `TURN_LEFT`, `TURN_RIGHT`) and its words |
-| `optical(T_base_body)`, `R_BODY_OPTICAL`, `camera_from_world(pose, T_base_cam)` | A camera's optical frame; T_cam_W for a chair pose |
-| `project_polygon(P_W, T_cam_W, K)`, `project_floor(xy, T_cam_W, K)` | A planar polygon on the image, cut at the near plane; None when wholly behind |
-| `floor_zone(goal, T_cam_W, K, footprint)` | The goal footprint and its front edge on the image: a `FloorZone` |
-| `FloorZone`, `MiniMap`, `StatusPill` | The layers: the zone on the floor (z 24), the chair-up map card (z 26), the "✓ Parked" pill (z 40) |
-
-No core module changed.

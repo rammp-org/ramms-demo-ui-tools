@@ -20,17 +20,23 @@ them.
 | `feed`     | `Feed`, `STAGES`                                                                                                                                                          | The drawing thread: newest source + newest overlay, at a set rate, timed per stage    |
 | `process`  | `ProcessRenderer`, `InProcessRenderer`, `make_renderer(process)`                                                                                                          | Drawing in a worker process (off the GIL), or in-process, same interface              |
 | `ros`      | `image_array`, `image_data`, `image_msg`, `overlay_feed`, `subscribe_camera`, `tap_of`, `Heartbeat`                                                                       | sensor_msgs/Image to and from numpy, the feed on an engine's ctx, taps, the heartbeat |
-| `preview`  | `stand_in`, `write_png`, `write_gif`, `write_mp4`, `in_rammpui`, `time_frames`                                                                                            | Offline previews of a look, no robot                                                  |
+| `preview`  | `stand_in`, `stand_in_face`, `write_png`, `write_gif(..., keep=)`, `write_mp4`, `in_rammpui`, `time_frames`                                                               | Offline previews of a look, no robot                                                  |
 | `boxes`    | `Item`, `Boxes`, `draw_items`, `place_labels`, `leader_line`, `Box3D`, `project_box3d`, `cuboid_edges`, `reproject`, `BoxFollow`, `FramePicker`, ...                      | Labels that never collide, leaders, dimming; 3D boxes on a moving camera (example 04) |
 | `progress` | `panel_progress`, `FRACTION`, `PERCENT`, `Steps`, `StageTimer`, `estimate`, `ProgressBar`, `Shimmer`, `WaitPill`, `Checklist`                                             | The panel's progress dict and progress on the feed (example 03)                       |
 | `taps`     | `detect_on_frame`, `masks_from_labels`, `pick_mask`, `TwoCorners`, `best_in_box`, `depth_cut`, `MaskPicker`, `BoxPicker`, `MaskLayer`, `CornerBox`, `TapRipple`, `Finger` | Taps on the feed: pick a mask, box an object (examples 01, 02)                        |
 | `gestures` | `GestureParams`, `StickInput`, `Centred`, `FreshStick`, `Event`, `direction`, `LEFT`, `RIGHT`, `UP`, `DOWN`                                                               | The joystick as a selector: flicks, hold to exit, centred (pure)                      |
 | `guides`   | `Phase`, `GuideModel`, `guide_for`, `Guide`, `base_state`, `avoid_boxes`, `OwnerChip`, `StickDial`, `FillBand`, `PressBand`, `MessageBand`                                | Who has the stick, what each direction does, what the engine waits for (example 05)   |
+| `exposure` | `Levels`, `levels_of`, `lut_distance`, `LevelsFollow`, `Lift`                                                                                                             | A dim interior made legible: a tone curve on the camera image only (example 06)        |
+| `peer`     | `Found`, `Choice`, `cut_sides`, `edge_tabs`, `EdgeTabs`, `CutMarks`, `title_for`, `panel_for`                                                                            | Choosing an item seen through an opening: tabs for items out of view, cut marks (06)  |
+| `transfer` | `Approach`, `FaceStatus`, `OpenMouth`, `stop_phase`, `compose`, `track_position`, `closeness`, `row_steps`, `left_to_right`                                              | The arm coming toward the user with food or a drink (examples 07, 08)                 |
+| `place`    | `Plane`, `Camera`, `Footprint`, `Obstacle`, `PlaceMap`, `Verdict`, `PlacePicker`, `FreeArea`, `SpotDots`, `Ghost`, `ray_plane`, `look_at`, `reason_words`               | Where on the table: a tap or the stick to a checked spot on the table plane (09)      |
+| `parking`  | `Pose2D`, `Face`, `Spot`, `Tolerance`, `Reasons`, `ParkModel`, `Parking`, `floor_zone`, `FloorZone`, `MiniMap`, `StatusPill`, `project_polygon`, ...                    | Showing a seated driver where to park the chair for a task, guide only (example 10)   |
 
 `style` and everything from `frame` to `process` are also importable from `ramms_ui_tools` directly (`from
 ramms_ui_tools import Overlay, Box, render, Feed, ProcessRenderer, Layout, ...`). `boxes`,
-`progress`, `taps`, `gestures` and `guides` are imported by module (`from ramms_ui_tools.guides
-import GuideModel, Phase`). Their layers follow the layer rules below: frozen, picklable, pure.
+`progress`, `taps`, `gestures`, `guides`, `exposure`, `peer`, `transfer`, `place` and `parking`
+are imported by module (`from ramms_ui_tools.guides import GuideModel, Phase`). Their layers
+follow the layer rules below: frozen, picklable, pure.
 
 ## The frame
 
@@ -243,7 +249,8 @@ source pixels.
 | `TwoCorners`, `box_matches`, `best_in_box`, `depth_cut` | Two taps to a box; SAM 3's best mask in it, or a depth cut at its centre       |
 | `MaskPicker`, `BoxPicker`                         | Examples 01 and 02's state for an engine loop: `tap()`, `message()`, `layers(now)`      |
 | `Shape`, `shape_of(mask, ...)`                    | A mask as polygons: what the layers carry to the worker (bytes, not 300 kB)             |
-| `MaskLayer`, `TapRipple`, `CornerBox`, `Finger`   | Layers: the picked mask (yellow) and the others (blue outlines); the white ripple; the white two-corner box; a preview-only finger, under the bands |
+| `MaskLayer`, `TapRipple`, `CornerBox`, `Finger`   | Layers: the picked mask (yellow on a dark edge) and the others (blue outlines); the white ripple; the white two-corner box; a preview-only finger, under the bands |
+| `MaskLayer.items`, `.label_rect`, `.keep_out`     | The masks' boxes as `boxes.Item`s (the dial keeps off them); where the picked label goes: beside the mask clear of the others, else past the whole group with a leader; rectangles it keeps clear of (the dial) |
 
 ## Joystick gestures (`gestures`)
 
@@ -277,13 +284,103 @@ feed.set_overlay(guide.apply(Overlay(title="Top shelf", boxes=boxes)))
 | `Phase.driving`, `.select(steps, exits)`, `.hold_still(text, exits)`, `.press(button, steps, exits)`, `.let_go()` | What the engine waits for; a phase that waits on the user must have an exit by the stick (R4) |
 | `GuideModel(engine, params, panel_side=, dial_corner=)` | `update(base, phase, stick, t)` -> `(Guide, Event or None)`; events only while the stick is the engine's |
 | `guide_for(base, phase, stick, t, ...)` | The same mapping without gesture state: pure, safe on the feed's thread                  |
-| `Guide.apply(overlay)`                 | The overlay with the guide's layers: the title moves into the chip's layer, the band is the guide's, `Overlay.boxes` become a `Boxes` layer that keeps its labels clear of the dial |
+| `Guide.apply(overlay)`                 | The overlay with the guide's layers: the title moves into the chip's layer, the band is the guide's, `Overlay.boxes` become a `Boxes` layer, and every layer with a `keep_out` field (`Boxes`, `taps.MaskLayer`) keeps its labels clear of the dial |
 | `base_state(system_state)`, `owner_of(base, engine)` | MibStatus's number to a name; who has the stick                              |
 | `avoid_boxes(overlay)`                 | The overlay's boxes as `(x0, y0, x1, y1, weight)`: what the dial should not hide           |
 | `OwnerChip`, `StickDial`, `FillBand`, `PressBand`, `MessageBand`, `MessagePill` | The layers                                         |
 
 `OwnerChip` sits at the right of the title band: Robot arm filled blue, Driving outlined white,
-Nobody outlined dim, an e-stop `ROLE_DANGER`. `StickDial` takes the bottom `dial_corner` unless
+Nobody outlined dim, an e-stop `ROLE_DANGER`. `StickDial` is a small gate with the live stick and
+an arrow each way (dim: nothing), and each meaning once beside it (`rows()`: "◀▶ item", "▲▼ exit";
+one meaning is just its word), about 240 x 104 px at 720. The pushed direction's row is pressed
+blue, yellow only once an exit's hold has started. It takes the bottom `dial_corner` unless
 another corner hides clearly fewer boxes (`DIAL_TOLERANCE`, the selected box weighs
 `SELECTED_WEIGHT`), never a top corner under a message pill. All their text is at least
 `style.TEXT_MIN`. Example 05's README has the state model and the base's wiring.
+
+## Exposure (`exposure`)
+
+A tone curve applied to the shown camera image only (z just above `Z_IMAGE`), so bands, boxes,
+labels and the dial keep their colours. Example 06 lifts a dim microwave cavity.
+
+| Name                                          | What                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Levels(black, white, gamma)`                 | A tone curve: `lut()`, `apply(image)`, `mix(other, a)`                                     |
+| `levels_of(image, region=None, bgr=, ...)`    | The levels that lift a region (a `taps.Shape`, a 2D mask or a box) to `TARGET` (median 0.42), from its 1st and 99th percentiles, within `MAX_GAIN` (3x) and `MIN_GAMMA` (0.5). About 0.2 ms: measure at a few Hz |
+| `lut_distance(a, b)`                          | Mean absolute difference of two curves, in grey levels                                     |
+| `LevelsFollow(tau, deadband)`                 | `at(levels, now, key=None)`: eases toward new levels (0.1 s) and ignores changes under 3 grey levels, so the image doesn't pulse |
+| `Lift(levels, region=None, outside=OUTSIDE)`  | Layer: the curve on the shown image, inside `region` when given, the rest shaded toward the backdrop |
+
+## Peering in (`peer`)
+
+Choosing one of a few items seen through an opening (a microwave, an oven, a cupboard). Example 06.
+
+| Name                                          | What                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Found(box, label, mask=None, key="")`        | One item seen inside (source px)                                                           |
+| `cut_sides(box, opening, margin=6)`           | Which sides of a box the opening or the image's edge cuts                                  |
+| `Choice(items, size, opening=, ...)`          | The selection, left to right: `select`, `step(direction)`, `steps()` (for `Phase.press`), `tap`, `tap_at(layout, xy)` (a tab or an item), `cut()`, `crop_target()` (the selection and its flick neighbours, at most 1.6x), `layers(now)` |
+| `edge_tabs(layout, items, selected)`, `Tab`   | Tappable tabs (at least 64 px) at the image's edge for items wholly out of view, kept off boxes, labels and the dial's corners (`DIAL_ZONE`) |
+| `EdgeTabs(items, selected)`                   | Layer: the tabs, blue with white text, the selection's yellow with dark text               |
+| `CutMarks(box, sides)`                        | Layer: the selected box's edges continued, dashed, past a cut side                         |
+| `title_for(choice)`, `panel_for(choice, hot)` | The title band ("Bowl · 2 of 3"); the panel's sentence and its style (`"warning"` for may be hot) |
+
+## Bringing it to the mouth (`transfer`)
+
+The arm coming toward the user with food or a drink, shared by examples 07 and 08.
+
+| Name                                                                     | What                                                                    |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `CARRY`, `WAIT`, `APPROACH`, `AT_MOUTH`, `LEAVING`, `STOPPED`, `STAGES`, `MOVING`, `STAGE_TEXT` | The transfer's stages and the band's words for each |
+| `track_position(stage, within)`, `LOOK_AT`                               | Where the item is on the track (0 the bowl, 0.6 the look pose, 1 the stop) |
+| `closeness(distance_m, start_m, stop_m)`                                 | The approach's fraction from the distance to the mouth                  |
+| `Approach(stage, position, text, item)`                                  | Layer: the info band, "the arm is coming toward you": chevrons or a pause sign, the words, a track to a person glyph with the fork (`FORK`) or cup (`CUP`) on it, filled in `ROLE_PROGRESS` |
+| `FaceStatus(state)`, `NO_FACE`, `FACE_SEEN`, `MOUTH_OPEN`                | Layer: a pill at the top of the image, a status dot and its word; nothing drawn on the face |
+| `OpenMouth(params)`, `OpenMouthParams(ratio, hold_s, gap_s)`             | rammp-feeding's open-mouth test, pure: `update(ratio, t)` -> state, `go` |
+| `stop_phase(text)`, `STOP`                                               | A `guides.Phase` where every direction held stops the arm (the dial says "stop"); keep one instance for the whole transfer |
+| `compose(guide, overlay, band)`                                          | `Guide.apply` with `band` in the info band in place of the guide's prompt; the countdown in the dial's word ("Hold ◀ to stop"); an e-stop's red band wins |
+| `row_steps(k, n, label)`, `left_to_right(boxes)`                         | Stepping through items left to right with the stick                     |
+
+Use two `GuideModel`s: one for choosing (exit held 1.5 s) and one with
+`GestureParams(exit_hold_s=0.5)` for every move, so a stop is quicker than an exit.
+
+## Where on the table (`place`)
+
+A tap or the stick picks a spot on the table; the spot is checked on a top-view grid and drawn
+in perspective. Example 09. Pure numpy and OpenCV: place_container's geometry (its plane form,
+grid and parameters) re-implemented without scipy or ROS. It reuses `taps.Shape`,
+`taps.TapRipple` and two of `taps`' drawing helpers.
+
+| Name                                          | What                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Plane(a, b, c)`                              | The table, z = a x + b y + c in S (arm_mount); `z`, `height`, `normal`, `Plane.fit(points)` |
+| `ray_plane(origin, direction, plane)`         | Where a ray meets the plane in front of it, or None                                        |
+| `look_at(eye, target)`                        | T_S_cam of a camera looking at a point (mock scenes, tests)                                |
+| `Camera(K, T_S_cam, size)`                    | `ray(uv)`, `project(P)`, `on_plane(uv, plane)`, `depth_point(uv, depth)`, `table_axes(plane, xy)` (the table's screen right and away) |
+| `Footprint(label, radius= or size=, yaw=)`    | The item's outline on the table; checked as its bounding circle (`bound_r`)                |
+| `Obstacle(label, outline, height)`            | Something on the table; `Obstacle.circle`, `Obstacle.from_box3d(box, plane)`               |
+| `PlaceMap(...)`, `.from_polygon`, `.from_grid` | The top-view grid (1 cm) and its codes: `check(xy, snap)`, `tap(camera, uv, depth=)` (stops at the first obstacle along the ray), `visible(camera)`, `candidates(camera, n, gap, inset)`, `outline_px`, `region_px` |
+| `Verdict`, `reason_words(code, obstacle)`     | A check's result (`ok`, `code`, `x, y, z`, `obstacle`, `snapped`, `words`); the feed's words for a code ("On the plate", "Too close to the cup", "Out of reach", ...) |
+| `PlacePicker(place_map, camera)`              | The example's state: `tap`, `step`, `nudge`, `steps()`, `phase(button)` (press while the spot fits, else select), `clear`, `refuse(words)`, `set_state`, `choice`, `message()`, `sentence()`, `layers(now)` |
+| `FreeArea`, `SpotDots`, `Ghost`               | Layers: the free area shaded blue; the other spots as blue dots; the footprint (yellow where it fits, dashed white where it doesn't, with the reason). `SpotDots` and `Ghost` expose `items` so the dial keeps off them |
+
+## Driving to a spot (`parking`)
+
+Where the chair should be for a task, shown to a seated driver who drives there: the engine never
+drives. Example 10. W is odom (z up, the floor z = 0); poses are base_link in W.
+
+| Name                                          | What                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `Pose2D(x, y, yaw)`                           | A pose on the floor: `a * b`, `inverse()`, `a.to(b)`, `points(xy)`, `matrix()`, `from_matrix(T)` |
+| `Footprint(back, front, right, left)`, `CHAIR` | The chair's outline in base_link (a Gen1.5 stand-in); `centre`, `corners()`               |
+| `Face(x, y, yaw, width, depth, label)`        | An object's front on the floor, outward normal at `yaw`; `face_from_front(origin, normal, width)` from a measured front, `face_from_box(center, size, R, toward)` from a 3D box |
+| `Spot(standoff, left, heading_deg, tolerance, reasons)` | Where the chair should stand by a Face; `goal(face, footprint)`                  |
+| `Tolerance(along, across, yaw_deg, exit)`, `Reason(short, sentence)`, `Reasons(far, close, left, right, turned)` | The good-enough zone; what stopping off it costs, per way |
+| `offset(pose, goal)` -> `Offset(ahead, left, yaw)`, `toward(pose, goal)` | The chair off its spot in the spot's frame; the spot from the chair  |
+| `ParkModel(spot, face, footprint, task=, ...)` | `update(pose or None, t)` -> `Parking`: words for a chair that can't move sideways, with hysteresis on every change |
+| `Parking`                                     | `state` (`NO_POSE`, `FAR`, `NEAR`, `SETTLING`, `PARKED`), `steps`, `hints`, `limit`, `sentence`, `say` (re-send the panel when it changes), `apply(overlay, zone, button=, panel_side=)`, `layers(zone)` |
+| `Step(kind, amount)`, `words(step)`, `metres(a)`, `turn_level(deg)`, `plain(hint)` | One move (`FORWARD`, `BACK`, `TURN_LEFT`, `TURN_RIGHT`) and its words |
+| `optical(T_base_body)`, `R_BODY_OPTICAL`, `camera_from_world(pose, T_base_cam)` | A camera's optical frame; T_cam_W for a chair pose            |
+| `project_polygon(P_W, T_cam_W, K)`, `project_floor(xy, T_cam_W, K)` | A planar polygon on the image, cut at the near plane; None when wholly behind |
+| `floor_zone(goal, T_cam_W, K, footprint)`     | The goal footprint and its front edge on the image: a `FloorZone`                          |
+| `FloorZone`, `MiniMap`, `StatusPill`          | Layers: the zone on the floor (yellow, the one target), the chair-up map card, the "✓ Parked" pill |

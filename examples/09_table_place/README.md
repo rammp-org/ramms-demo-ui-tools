@@ -123,25 +123,6 @@ footprint plus `clearance` (3 cm) clear of everything on the table; the footprin
 - The geometry is re-implemented here (60 lines) rather than imported: this package is numpy,
   OpenCV and Pillow only, and place_container needs scipy and ROS.
 
-## API added (`ramms_ui_tools.place`)
-
-| Name | What |
-| --- | --- |
-| `Plane(a, b, c)` | The table, z = a x + b y + c in S; `z`, `height`, `normal`, `Plane.fit(points)` |
-| `look_at(eye, target)` | T_S_cam of a camera looking at a point (mock scenes, tests) |
-| `ray_plane(origin, direction, plane)` | Where a ray meets the plane in front of it, or None |
-| `Camera(K, T_S_cam, size)` | `ray(uv)`, `project(P)`, `on_plane(uv, plane)`, `depth_point(uv, depth)`, `table_axes(plane, xy)` (the table's screen right and away) |
-| `Footprint(label, radius= or size=, yaw=)` | The item's outline; `bound_r`, `outline_xy`, `outline` |
-| `Obstacle(label, outline, height)` | Something on the table; `Obstacle.circle`, `Obstacle.from_box3d(box, plane)` |
-| `PlaceMap(...)`, `.from_polygon`, `.from_grid` | The top-view grid and its codes; `check(xy, snap)`, `tap(camera, uv, depth=)`, `visible(camera)`, `candidates(camera, n, gap, inset)`, `outline_px`, `region_px` |
-| `Verdict` | `ok`, `code`, `x, y, z`, `obstacle`, `snapped`, `words` |
-| `reason_words(code, obstacle)` | The feed's words for a code |
-| `PlacePicker(place_map, camera)` | The example's state: `tap`, `step`, `nudge`, `steps()`, `phase(button)` (the guide's `Phase`: press while the spot fits, else select), `clear`, `refuse`, `set_state`, `choice`, `message()`, `sentence()`, `layers(now)` |
-| `FreeArea`, `SpotDots`, `Ghost` | The layers; `SpotDots` and `Ghost` expose `items` so the stick dial (`guides`) keeps off them |
-
-No core module changed. `place` reuses `taps.Shape`, `taps.TapRipple` and two of `taps`'
-private drawing helpers (`_shapes_mask`, `_label_pill`).
-
 ## What isn't verified
 
 - Nothing here ran on the robot or against RammpUI. `engine_snippet.py` is written against
@@ -168,6 +149,8 @@ private drawing helpers (`_shapes_mask`, `_label_pill`).
   clock, scripted taps and a scripted stick, into `out/`: `tap.gif` (16 s, 7 fps, half size),
   `stick.gif` (8 s), `states.png`, `table_place.png` (720 x 720). `--process` draws in a worker.
 - `engine_snippet.py`: the reference wiring into place_container's `place_here`.
+- The package: `ramms_ui_tools.place` ([docs/api.md](../../docs/api.md#where-on-the-table-place)). No core
+  module changed.
 
 ```bash
 uv run --python 3.10 --with-editable . python examples/09_table_place/preview.py --process

@@ -74,7 +74,8 @@ mouth test it calls in rammp-feeding. Where this design adds something, the tabl
 
 The approach band, the face pill, the open-mouth test, the stick's stop and `compose` are
 `ramms_ui_tools.transfer`, shared with feeding: see [07's README](../07_feeding/README.md) for
-the cue, the face pill, who has the stick and the API. Drinking uses the cup glyph
+the cue, the face pill and who has the stick, and [docs/api.md](../../docs/api.md#bringing-it-to-the-mouth-transfer)
+for the API. Drinking uses the cup glyph
 (`item=CUP`), its own words in `Approach.text` ("Coming over, level", "Back in 4 s", "Stopped,
 cup level") and the same stick: ◀ ▶ ▲ ▼ held 0.5 s stops any move; at the sip choice and after a
 stop, held 1.5 s exits (puts the cup down).
@@ -99,11 +100,6 @@ stop, held 1.5 s exits (puts the cup down).
 - How long the feed stays up after a Stop (the orchestrator closes it when the action ends).
 - Done sipping by the stick: not offered (a hold stops); the 5 s timer ends the sip anyway.
 
-## API added
-
-None of its own: it uses `ramms_ui_tools.transfer` and the core changes listed in
-[07's README](../07_feeding/README.md#api-added).
-
 ## Files
 
 - `preview.py`: the run-through and the stop, through `Feed`, two `GuideModel`s and the layers,
@@ -113,6 +109,7 @@ None of its own: it uses `ramms_ui_tools.transfer` and the core changes listed i
 - `engine_snippet.py`: the wiring into `drink`: the pick's steps on the feed, the sip choice,
   `actions.py`'s sip steps into the band, the face pill, the sip's countdown, the Stopped frame.
   Needs the RAMMP stack.
+- The package: `ramms_ui_tools.transfer`, shared with 07 ([docs/api.md](../../docs/api.md#bringing-it-to-the-mouth-transfer)).
 - The tests are in `tests/test_transfer.py`.
 
 ```bash

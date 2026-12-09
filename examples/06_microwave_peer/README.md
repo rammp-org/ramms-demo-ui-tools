@@ -131,33 +131,6 @@ recoverable=True)`, as `microwave_grab` does when it finds nothing.
 - The turntable's stopping angle, a door that is only partly open, and glare from the lamp.
 - The lift's numbers (target 0.42, 3x, gamma 0.5) were tuned on the stand-in scene only.
 
-## API added
-
-`ramms_ui_tools.exposure` (new):
-
-- `Levels(black, white, gamma)`: a tone curve; `lut()`, `apply(image)`, `mix(other, a)`.
-- `levels_of(image, region=None, bgr=False, ...)`: the levels that lift a region (a `taps.Shape`,
-  a 2D mask or a box) to `TARGET`, within `MAX_GAIN` and `MIN_GAMMA`.
-- `lut_distance(a, b)`: mean absolute difference of two curves, in grey levels.
-- `LevelsFollow(tau, deadband)`: `at(levels, now, key=None)` eases toward new levels and ignores
-  changes under the deadband.
-- `Lift(levels, region=None, outside=OUTSIDE)`: a layer that applies the curve to the shown image
-  only, inside `region` when given, shading the rest.
-
-`ramms_ui_tools.peer` (new):
-
-- `Found(box, label, mask=None, key="")`: one item seen inside.
-- `cut_sides(box, opening, margin=6)`: which sides the opening or the image cuts.
-- `Choice(items, size, opening=...)`: selection, `step`, `steps()`, `tap`, `tap_at(layout, xy,
-  ...)` (tab or item), `cut()`, `crop_target()`, `layers(now)`.
-- `edge_tabs(layout, items, selected)` and the `EdgeTabs` layer: tappable tabs for items out of
-  view.
-- `CutMarks(box, sides)`: a layer, the selected box's edges continued past a cut side.
-- `title_for(choice)`, `panel_for(choice, hot) -> (sentence, style)`: the title band and the
-  panel's words.
-
-No change to existing modules.
-
 ## Files
 
 - `preview.py`: one simulated session through `Feed`, `GuideModel`, `Choice` and `Lift` with a
@@ -168,6 +141,8 @@ No change to existing modules.
 - `engine_snippet.py`: a reference `execute()` with the wrist camera, SAM 3 on a pool thread,
   the choice loop, the take-out checklist and the hand-back. It needs the RAMMP stack and is not
   imported by the tests.
+- The package: `ramms_ui_tools.exposure` (the lift) and `ramms_ui_tools.peer` (the choice, edge
+  tabs, cut marks), in [docs/api.md](../../docs/api.md#exposure-exposure). No other module changed.
 
 ```bash
 uv run --python 3.10 --with-editable . python examples/06_microwave_peer/preview.py --process

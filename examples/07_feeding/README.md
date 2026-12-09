@@ -164,34 +164,6 @@ callbacks (`on_stage(stage, within)`, `on_face(ratio, t)`) are what this design 
 - The wrist camera sees the user's face during the transfer: whether the user wants their own
   face on the touchscreen is a question for them (the pill works without the picture).
 
-## API added
-
-`ramms_ui_tools.transfer` (new module, shared with example 08):
-
-| Name | What |
-| --- | --- |
-| `CARRY`, `WAIT`, `APPROACH`, `AT_MOUTH`, `LEAVING`, `STOPPED`, `STAGES`, `MOVING`, `STAGE_TEXT` | The transfer's stages and the band's words for each |
-| `track_position(stage, within)`, `LOOK_AT` | Where the item is on the track (0 bowl, 0.6 the look pose, 1 the stop) |
-| `closeness(distance_m, start_m, stop_m)` | The approach's fraction from the distance to the mouth |
-| `Approach(stage, position, text, item)` | Layer: the info band, "the arm is coming toward you" (`FORK` or `CUP`) |
-| `FaceStatus(state)`, `NO_FACE`, `FACE_SEEN`, `MOUTH_OPEN` | Layer: the face camera's state, a dot and a word |
-| `OpenMouth(params)`, `OpenMouthParams` | face.py's open-mouth test, pure: `update(ratio, t)` -> state, `go` |
-| `stop_phase(text)`, `STOP` | A `guides.Phase` where every direction held stops the arm |
-| `compose(guide, overlay, band)` | `Guide.apply` with a band in place of the guide's prompt, the countdown in the dial's word |
-| `row_steps(k, n, label)`, `left_to_right(boxes)` | Stepping through items left to right with the stick |
-
-Core changes (small, additive):
-
-- `preview.stand_in_face(width, height, near=, mouth=, item=, loaded=, turn=)`: a drawn face
-  for the wrist camera's view of the user.
-- `preview.write_gif(..., keep=())`: colours the GIF palette must hold (tiny status dots).
-- `taps.MaskLayer.items`: the masks' boxes as `boxes.Item`s, so `guides.avoid_boxes` keeps the
-  dial off masks as it does off boxes.
-- `guides.StickDial`: an exit direction pushed is yellow only once its hold has started (a
-  countdown runs); before that, or with a stick still held from an earlier phase, it gets the
-  pressed blue. Example 05's `session.gif` and `exit.gif` change in one frame each (rerun its
-  preview).
-
 ## Files
 
 - `preview.py`: the run-through through `Feed`, two `GuideModel`s and the layers, with a fake
@@ -201,6 +173,9 @@ Core changes (small, additive):
 - `engine_snippet.py`: the wiring into `start_meal`: the stick and the base (example 05), the
   bowl's choice with taps and flicks, every move under `stop_phase()`, deliver.py's stages and
   face.py's frames into the band and the pill, the Stopped frame. Needs the RAMMP stack.
+- The package: `ramms_ui_tools.transfer`, shared with 08 ([docs/api.md](../../docs/api.md#bringing-it-to-the-mouth-transfer)).
+  This example also added `preview.stand_in_face`, `preview.write_gif(..., keep=)` and
+  `taps.MaskLayer.items`.
 - The tests are in `tests/test_transfer.py`.
 
 ```bash
