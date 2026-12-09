@@ -32,6 +32,25 @@ class Stamped:
         return Overlay(title="frame" if isinstance(frame, FrameInfo) else "no frame")
 
 
+@dataclass(frozen=True)
+class Talkative(FakeTransport):
+    """A transport that logs as it opens, before the process is ready (as RosTransport does)."""
+
+    def open(self, info, warn):
+        info("opening the camera")
+        return super().open(info, warn)
+
+
+class Lines:
+    def __init__(self):
+        self.lines = []
+
+    def info(self, text):
+        self.lines.append(text)
+
+    warning = info
+
+
 def wait_for(cond, timeout=10.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -124,3 +143,10 @@ def test_close_is_clean_and_twice_is_fine():
     f.close()
     assert not f.alive
     f.close()
+
+
+def test_log_lines_before_ready_do_not_break_the_start():
+    log = Lines()
+    with FeedProcess(Talkative(FakeCamera(160, 100)), logger=log, **SQ) as f:
+        assert f.alive
+        assert "opening the camera" in log.lines

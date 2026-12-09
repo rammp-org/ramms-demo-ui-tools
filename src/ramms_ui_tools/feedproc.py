@@ -128,11 +128,20 @@ class FeedProcess:
         )
         self._proc.start()
         child.close()
-        if not self._conn.poll(start_timeout_s):
-            self.close()
-            raise TimeoutError(f"the feed process did not start within {start_timeout_s:g} s")
-        kind, value = self._conn.recv()
-        if kind != "ready":
+        deadline = time.monotonic() + start_timeout_s
+        while True:  # log lines may come before "ready" (the transport's own, as it opens)
+            if not self._conn.poll(max(0.0, deadline - time.monotonic())):
+                self.close()
+                raise TimeoutError(f"the feed process did not start within {start_timeout_s:g} s")
+            try:
+                kind, value = self._conn.recv()
+            except EOFError:
+                kind, value = "error", "it exited"
+            if kind == "ready":
+                break
+            if kind == "log":
+                self._emit(*value)
+                continue
             self.close()
             raise RuntimeError(f"the feed process failed to start: {value}")
         # everything the process sends (layouts, stats, log lines) is read as it comes, so its
@@ -231,11 +240,11 @@ class FeedProcess:
                 self._stats = value
                 self._got_stats.set()
             elif kind == "log":
-                level, text = value
-                if self._log is not None:
-                    (self._log.warning if level == "warn" else self._log.info)(text)
-                else:
-                    (_log.warning if level == "warn" else _log.info)(text)
+                self._emit(*value)
+
+    def _emit(self, level: str, text: str) -> None:
+        log = self._log if self._log is not None else _log
+        (log.warning if level == "warn" else log.info)(text)
 
 
 # ---------------------------------------------------------------- the feed process
