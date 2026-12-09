@@ -570,7 +570,8 @@ class StickDial:
     """The stick and what each direction does: a gate (circle) with the live stick as a dot,
     an arrow and a word each way ("item", "exit"; a dimmed arrow and no word: nothing), on a
     slate card in a corner of the image. The direction pushed gets a pill: RammpUI's pressed
-    blue for a step, yellow for an exit (the hold has started). Words are 28 px.
+    blue for a step, yellow for an exit once its hold has started (`countdown` set; a stick still
+    held from an earlier phase is disarmed and gets the blue). Words are 28 px.
 
     The card goes in the bottom corner `corner` unless another corner hides fewer of `avoid`'s
     boxes ((x0, y0, x1, y1, weight) source px, from Guide.apply): bottom `corner`, the other
@@ -682,8 +683,11 @@ class StickDial:
     def _direction(self, canvas, d, meaning, cx, cy, R, lpx, a, gap) -> None:
         label, role = meaning
         hot = self.active == d and role != "none"
+        # yellow only once the hold has begun (a countdown runs); a stick still held from an
+        # earlier phase (disarmed) gets the pressed blue, as a step does
+        holding = hot and role == "exit" and self.countdown is not None
         colour = TEXT_MUTED if role == "none" else WHITE
-        if hot and role == "exit":
+        if holding:
             colour = ROLE_EXIT
         r = R + gap + canvas.px(6)  # the arrow's near edge, past the countdown ring
         ux, uy = {LEFT: (-1, 0), RIGHT: (1, 0), UP: (0, -1), DOWN: (0, 1)}[d]
@@ -701,7 +705,7 @@ class StickDial:
             tx = cx - tw / 2
             ty = cy - far - th if uy < 0 else cy + far
         if hot:
-            fill, ink = (ROLE_EXIT, DARK_TEXT) if role == "exit" else (ACCENT_PRESSED, WHITE)
+            fill, ink = (ROLE_EXIT, DARK_TEXT) if holding else (ACCENT_PRESSED, WHITE)
             p = canvas.px(4)
             canvas.round_rect(tx - p, ty, tx + tw + p, ty + th, th // 2, fill)
             canvas.text(label, tx, ty, lpx, ink)
