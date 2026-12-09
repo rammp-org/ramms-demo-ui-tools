@@ -56,7 +56,7 @@ MARGIN = 0.05  # round the framed boxes, a fraction of the image's width (pan.cr
 TAB_GAP, TAB_CLEAR = 8, 14  # px at 720: between tabs; between a tab and a box (or its label)
 TAB_PAD = (12, 5)  # px at 720: a tab's padding, as a label pill's
 TAP_MIN = 64  # px at 720: a tab's tap target is at least this tall and wide (the style guide)
-DIAL_ZONE = (270, 210)  # px at 720: a corner where guides.StickDial may sit (its card, a margin)
+DIAL_ZONE = (250, 120)  # px at 720: a corner where guides.StickDial may sit (its card, a margin)
 
 NOTHING_INSIDE = "Nothing inside"
 WARNING = "warning"  # RunUI.send(style=...): the panel shows the sentence as a warning

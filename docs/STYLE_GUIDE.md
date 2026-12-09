@@ -187,7 +187,7 @@ All engines on a robot must use the same one: this is the owner's choice, made o
 
 ## Components
 
-![The core components, each drawn by render()](img/components.png)
+![The core components, each drawn by render(), and the control guide: the owner chip and the stick dial](img/components.png)
 
 | Component        | How                                                   | Rules                                                                  |
 | ---------------- | ----------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -202,7 +202,7 @@ All engines on a robot must use the same one: this is the owner's choice, made o
 | Checklist        | `progress.Checklist` (example 03)                     | backdrop card; done a tick, running a spinner (both `ROLE_PROGRESS`), white text for the running step; never yellow |
 | Leader line      | drawn by `Boxes` when a label is set away from its box | the label's colour, a dark edge, a dot on the box; under every label   |
 | Owner chip       | `guides.OwnerChip` (example 05)                       | right of the title band, icon + words at 28 px; arm blue, driving outlined, nobody dim, e-stop `ROLE_DANGER`; never yellow |
-| Stick dial       | `guides.StickDial` (example 05)                       | a slate card in the corner hiding fewest boxes; labels keep clear of it; words 28 px; yellow only on a held exit |
+| Stick dial       | `guides.StickDial` (example 05)                       | a small gate and each meaning once beside it (`◀▶ item`, `▲▼ exit`; one meaning: just its word), on a slate card about 240 x 104 in the corner hiding fewest boxes and masks; labels keep clear of it; words 28 px; yellow only on a held exit |
 
 RammpUI's own panels use large radii (card 44, section 28, control 22 Slate units,
 `RammsSettingsTheme.h`). The feed's pills are fully round, so they match without copying those.

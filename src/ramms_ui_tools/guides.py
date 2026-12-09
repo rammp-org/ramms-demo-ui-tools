@@ -4,8 +4,9 @@ overlay feed so the person in the chair always knows
     who has the stick     the chip in the title band: Driving (the chair) / Robot arm (the
                           engine's name) / Nobody (base idle, e-stop, no base status)
     what each direction   the stick dial in a corner of the image (the corner that hides the
-    does                  fewest boxes): the live stick, each direction's word round it
-                          ("item", "exit"; a dimmed arrow: nothing)
+    does                  fewest boxes): the live stick in a small gate, an arrow each way
+                          (dimmed: nothing), and each meaning once beside it ("< > item",
+                          "^ v exit")
     what the engine       the info band: "Flick the joystick to choose", "Hold still",
     waits for             "Press Grab on the panel" (an arrow toward the panel), "Let go of the
                           joystick to drive" (a meter filling while the stick is centred)
@@ -567,11 +568,14 @@ class OwnerChip:
 
 @dataclass(frozen=True)
 class StickDial:
-    """The stick and what each direction does: a gate (circle) with the live stick as a dot,
-    an arrow and a word each way ("item", "exit"; a dimmed arrow and no word: nothing), on a
-    slate card in a corner of the image. The direction pushed gets a pill: RammpUI's pressed
-    blue for a step, yellow for an exit once its hold has started (`countdown` set; a stick still
-    held from an earlier phase is disarmed and gets the blue). Words are 28 px.
+    """The stick and what each direction does, compact: a small gate (circle) with the live stick
+    as a dot and an arrow each way (white: it does something; dim: nothing), and beside it a
+    legend with one row per meaning, so identical words are merged ("exit" once, not four
+    times). With one meaning the row is just the word (the gate's white arrows say which ways);
+    with two or more, each row starts with its arrows ("< > item", "^ v exit"). The row of the
+    direction pushed gets a pill: RammpUI's pressed blue for a step, yellow for an exit once its
+    hold has started (`countdown` set; a stick still held from an earlier phase is disarmed and
+    gets the blue). Words are 28 px; the card is about 200 x 104 px at 720.
 
     The card goes in the bottom corner `corner` unless another corner hides fewer of `avoid`'s
     boxes ((x0, y0, x1, y1, weight) source px, from Guide.apply): bottom `corner`, the other
@@ -593,20 +597,52 @@ class StickDial:
     top: bool = True
     z: float = Z_DIAL
 
-    def size(self, canvas) -> tuple[int, int]:
-        """The card's (width, height), frame px."""
-        R, lpx, arrow, gap, pad = self._sizes(canvas)
-        lab = {d: label for d, label, _ in self.meanings}
-        lw = [canvas.text_size(lab[d], lpx)[0] if lab.get(d) else 0 for d in (LEFT, RIGHT)]
-        lh = canvas.text_size("Ag", lpx)[1]
-        side = max(*lw, canvas.px(20)) + canvas.px(8)
-        return 2 * (pad + side + gap + arrow + gap) + 2 * R, 2 * (
-            pad + lh + arrow + 2 * gap
-        ) + 2 * R
+    def rows(self) -> tuple[tuple[tuple[str, ...], str, str], ...]:
+        """The legend: (directions, word, role) per meaning, steps first, then "no signal" (no
+        directions) when there is no fresh stick sample."""
+        groups: dict[tuple[str, str], list[str]] = {}
+        for d, label, role in self.meanings:
+            if label and role != "none":
+                groups.setdefault((label, role), []).append(d)
+        order = sorted(groups.items(), key=lambda kv: kv[0][1] != "step")
+        out = [(tuple(ds), label, role) for (label, role), ds in order]
+        if self.stick is None:
+            out.append(((), "no signal", "none"))
+        return tuple(out)
+
+    def _arrows_shown(self) -> bool:
+        """The legend's rows start with their arrows only for two meanings or more; with one,
+        the gate's white arrows say which ways."""
+        return sum(1 for ds, _, _ in self.rows() if ds) > 1
 
     @staticmethod
     def _sizes(canvas):  # the gate's radius, the words' px, the arrows, gaps, the card's padding
-        return canvas.px(30), canvas.px(TEXT_MIN), canvas.px(14), canvas.px(5), canvas.px(8)
+        return canvas.px(22), canvas.px(TEXT_MIN), canvas.px(12), canvas.px(4), canvas.px(10)
+
+    def _reach(self, canvas) -> int:
+        """From the gate's centre to its arrows' outer tips."""
+        R, _, a, gap, _ = self._sizes(canvas)
+        return R + 2 * gap + a
+
+    def _row_size(self, canvas, row, shown: bool) -> tuple[int, int]:
+        """A legend row's (width, height): its arrows (when shown), its word, a pill's padding."""
+        ds, label, _ = row
+        n = len(ds) if shown else 0
+        tw, th = canvas.text_size(label, canvas.px(TEXT_MIN))
+        arrows = n * canvas.px(14) + max(n - 1, 0) * canvas.px(3) + (canvas.px(8) if n else 0)
+        return 2 * canvas.px(6) + arrows + tw, th
+
+    def size(self, canvas) -> tuple[int, int]:
+        """The card's (width, height), frame px."""
+        pad = self._sizes(canvas)[4]
+        g = 2 * self._reach(canvas)
+        shown = self._arrows_shown()
+        rows = [self._row_size(canvas, r, shown) for r in self.rows()]
+        if not rows:
+            return g + 2 * pad, g + 2 * pad
+        lw = max(w for w, _ in rows)
+        lh = sum(h for _, h in rows) + (len(rows) - 1) * canvas.px(4)
+        return pad + g + canvas.px(8) + lw + pad, 2 * pad + max(g, lh)
 
     def place(self, canvas, layout) -> tuple[int, int] | None:
         """The card's top-left (frame px), or None when the image area is too small for it."""
@@ -654,72 +690,73 @@ class StickDial:
         W, H = self.size(canvas)
         return (spot[0], spot[1], spot[0] + W, spot[1] + H)
 
+    def _holding(self, role: str) -> bool:
+        # yellow only once the hold has begun (a countdown runs); a stick still held from an
+        # earlier phase (disarmed) gets the pressed blue, as a step does
+        return role == "exit" and self.countdown is not None
+
     def draw(self, canvas, layout) -> None:
         spot = self.place(canvas, layout)
         if spot is None:
             return
         x0, y0 = spot
         W, H = self.size(canvas)
-        R, lpx, arrow, gap, _ = self._sizes(canvas)
-        info = {d: (label, role) for d, label, role in self.meanings}
+        R, _, arrow, gap, pad = self._sizes(canvas)
+        roles = {d: role for d, _, role in self.meanings}
         canvas.round_rect(x0, y0, x0 + W, y0 + H, canvas.px(18), BAND)
-        cx, cy = x0 + W // 2, y0 + H // 2
+        reach = self._reach(canvas)
+        cx, cy = x0 + pad + reach, y0 + H // 2
         img, aa = canvas.img, cv2.LINE_AA
         cv2.circle(img, (cx, cy), R, canvas.c(LETTERBOX), -1, aa)
         cv2.circle(img, (cx, cy), R, canvas.c(TEXT_MUTED), max(1, canvas.px(2)), aa)
         if self.stick is not None:  # where a flick fires
             cv2.circle(img, (cx, cy), max(2, int(R * self.fire)), canvas.c(BAND), 1, aa)
-        ring_r, ring_t = R + canvas.px(5), canvas.px(5)
+        ring_r, ring_t = R + gap, canvas.px(4)
         if self.countdown is not None:
             _arc(canvas, cx, cy, ring_r, ring_t, self.countdown, ROLE_EXIT)
         if self.let_go is not None:
             _arc(canvas, cx, cy, ring_r, ring_t, self.let_go, ITEM_BLUE)
-            r = max(canvas.px(7), int(R * self.centred_max))
+            r = max(canvas.px(6), int(R * self.centred_max))
             cv2.circle(img, (cx, cy), r, canvas.c(ITEM_BLUE), max(1, canvas.px(2)), aa)
+        r = R + 2 * gap  # the arrows' near edge, past the countdown ring
         for d in DIRECTIONS:
-            self._direction(canvas, d, info.get(d, ("", "none")), cx, cy, R, lpx, arrow, gap)
+            role = roles.get(d, "none")
+            colour = TEXT_MUTED if role == "none" else WHITE
+            if self.active == d and self._holding(role):
+                colour = ROLE_EXIT
+            ux, uy = {LEFT: (-1, 0), RIGHT: (1, 0), UP: (0, -1), DOWN: (0, 1)}[d]
+            ax = cx + ux * (r + arrow / 2) - arrow / 2
+            canvas.arrow(ARROW[d], ax, cy + uy * (r + arrow / 2), arrow, colour)
+        self._legend(canvas, cx + reach + canvas.px(8), y0, H)
         self._dot(canvas, cx, cy, R)
 
-    def _direction(self, canvas, d, meaning, cx, cy, R, lpx, a, gap) -> None:
-        label, role = meaning
-        hot = self.active == d and role != "none"
-        # yellow only once the hold has begun (a countdown runs); a stick still held from an
-        # earlier phase (disarmed) gets the pressed blue, as a step does
-        holding = hot and role == "exit" and self.countdown is not None
-        colour = TEXT_MUTED if role == "none" else WHITE
-        if holding:
-            colour = ROLE_EXIT
-        r = R + gap + canvas.px(6)  # the arrow's near edge, past the countdown ring
-        ux, uy = {LEFT: (-1, 0), RIGHT: (1, 0), UP: (0, -1), DOWN: (0, 1)}[d]
-        ax = cx + ux * (r + a / 2) - a / 2
-        ay = cy + uy * (r + a / 2)
-        canvas.arrow(ARROW[d], ax, ay, a, colour)
-        if not label:
+    def _legend(self, canvas, x, y0, H) -> None:
+        rows = self.rows()
+        if not rows:
             return
-        tw, th = canvas.text_size(label, lpx)
-        far = r + a + gap
-        if ux:
-            tx = cx + far if ux > 0 else cx - far - tw
-            ty = cy - th / 2
-        else:
-            tx = cx - tw / 2
-            ty = cy - far - th if uy < 0 else cy + far
-        if hot:
-            fill, ink = (ROLE_EXIT, DARK_TEXT) if holding else (ACCENT_PRESSED, WHITE)
-            p = canvas.px(4)
-            canvas.round_rect(tx - p, ty, tx + tw + p, ty + th, th // 2, fill)
-            canvas.text(label, tx, ty, lpx, ink)
-        else:
-            canvas.text(label, tx, ty, lpx, WHITE)
+        shown = self._arrows_shown()
+        sizes = [self._row_size(canvas, row, shown) for row in rows]
+        g, a, agap, p = canvas.px(4), canvas.px(14), canvas.px(3), canvas.px(6)
+        y = y0 + (H - sum(h for _, h in sizes) - (len(rows) - 1) * g) / 2
+        lpx = canvas.px(TEXT_MIN)
+        for (ds, label, role), (w, h) in zip(rows, sizes, strict=True):
+            ink = WHITE
+            if self.active in ds:  # the direction pushed: its row gets a pill
+                fill, ink = (
+                    (ROLE_EXIT, DARK_TEXT) if self._holding(role) else (ACCENT_PRESSED, WHITE)
+                )
+                canvas.round_rect(x, y, x + w, y + h, h // 2, fill)
+            tx = x + p
+            if shown and ds:
+                for d in ds:
+                    canvas.arrow(ARROW[d], tx, y + h / 2, a, ink)
+                    tx += a + agap
+                tx += canvas.px(8) - agap
+            canvas.text(label, tx, y, lpx, ink)
+            y += h + g
 
     def _dot(self, canvas, cx, cy, R) -> None:
-        if self.stick is None:  # a pill over the gate: the words at 28 px are wider than it
-            px = canvas.px(TEXT_MIN)
-            w, h = canvas.text_size("no signal", px)
-            p, q = canvas.px(12), canvas.px(4)
-            x0, y0 = cx - w / 2 - p, cy - h / 2 - q
-            canvas.round_rect(x0, y0, cx + w / 2 + p, cy + h / 2 + q, h // 2 + q, LETTERBOX)
-            canvas.text("no signal", cx - w / 2, cy - h / 2, px, WHITE)
+        if self.stick is None:  # no sample: no dot; the legend says "no signal"
             return
         x, y = (min(max(float(v), -1.0), 1.0) for v in self.stick)
         m = math.hypot(x, y)
@@ -729,8 +766,8 @@ class StickDial:
         if self.let_go is not None and m <= self.centred_max:
             colour = ITEM_BLUE
         p = (int(round(cx + x * R)), int(round(cy - y * R)))
-        cv2.circle(canvas.img, p, canvas.px(10), canvas.c(BAND), -1, cv2.LINE_AA)
-        cv2.circle(canvas.img, p, canvas.px(8), canvas.c(colour), -1, cv2.LINE_AA)
+        cv2.circle(canvas.img, p, canvas.px(8), canvas.c(BAND), -1, cv2.LINE_AA)
+        cv2.circle(canvas.img, p, canvas.px(6), canvas.c(colour), -1, cv2.LINE_AA)
 
 
 def _arc(canvas, cx, cy, r, t, fraction, rgb) -> None:

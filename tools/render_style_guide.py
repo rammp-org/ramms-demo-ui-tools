@@ -3,7 +3,8 @@ so the guide shows what the code draws:
 
     palette.png     every colour token: swatch, hex, token, role, source, the text that goes on it
     components.png  the bands, hints, countdown, a progress bar, boxes, the scan line, the message
-                    pill, each drawn by render() on the stand-in camera image
+                    pill, the control guide's chip and stick dial, each drawn by render() on the
+                    stand-in camera image
     do_dont.png     side-by-side frames: what to do and what not to
     fonts.png       one frame in Lexend SemiBold (the default, RammpUI's) and in Quicksand Bold
 
@@ -23,6 +24,8 @@ import cv2
 import numpy as np
 
 from ramms_ui_tools import Z_BANDS, Box, Canvas, Countdown, Overlay, render, style
+from ramms_ui_tools.gestures import DOWN, LEFT, RIGHT
+from ramms_ui_tools.guides import SHARED, Phase, guide_for
 from ramms_ui_tools.preview import stand_in
 
 OUT = Path(__file__).resolve().parents[1] / "docs" / "img"
@@ -284,9 +287,24 @@ def components(out: Path) -> Path:
             Overlay(title="Top shelf", boxes=boxes(None), message="Hold still", hints=HINTS),
         ),
     )
+    sel = Phase.select({LEFT: "item", RIGHT: "item"})
+    guided = (
+        (
+            "Stick dial: a step pushed is blue",
+            guide_for(SHARED, sel, (0.9, 0.0), 0.0, engine="Fridge view"),
+        ),
+        (
+            "Holding to exit: ring, word, band",
+            guide_for(SHARED, sel, (0.0, -0.9), 0.0, engine="Fridge view", countdown=(DOWN, 0.6)),
+        ),
+        (
+            "One meaning: just its word",
+            guide_for(SHARED, Phase.hold_still(), (0.0, 0.0), 0.0, engine="Fridge view"),
+        ),
+    )
     w = 28 * 2 + 3 * tile + 2 * gap
     band = 78
-    h = 24 + len(strips) * (cap + band + 20) + cap + tile + 28
+    h = 24 + len(strips) * (cap + band + 20) + 2 * (cap + tile) + gap + 28
     c = sheet(w, h)
     y = 24
     for text, ov, which in strips:
@@ -299,6 +317,11 @@ def components(out: Path) -> Path:
         x = 28 + i * (tile + gap)
         c.text(text, x, y, 18, NOTE)
         paste(c, frame(ov, tile), x, y + cap - 10)
+    y += cap + tile + gap
+    for i, (text, g) in enumerate(guided):
+        x = 28 + i * (tile + gap)
+        c.text(text, x, y, 18, NOTE)
+        paste(c, frame(g.apply(Overlay(title="Top shelf", boxes=boxes())), tile), x, y + cap - 10)
     return write(c, out / "components.png")
 
 
