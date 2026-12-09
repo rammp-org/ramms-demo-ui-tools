@@ -213,7 +213,7 @@ that twinkle and fade behind it, so the scan reads as the robot picking out shap
 - Turned on with `Overlay(scanning=..., scan_sparkles=True)`; it shows only while scanning and
   is dropped once anything is selected, so the gold never sits beside the selected yellow.
   `reduced_motion` gives a still edge glow; `density` and `quality` trim it.
-- About 2 ms a frame at 720. Use it with the worker renderer (`make_renderer(process=True)`):
+- About 3.3 ms a frame at 720 on abra (the Jetson Orin). Draw it in the feed process or a worker:
   in-process under a busy Python thread it waits on the GIL (see
   [docs/performance.md](docs/performance.md)).
 
@@ -240,10 +240,19 @@ The three rules everyone must follow:
 
 ## Performance
 
-Drawing a frame in Python takes 1 to 3 ms; the problem is the GIL. With one other busy Python
-thread in the engine, the same frame took 650 to 790 ms on abra (the Jetson Orin), and about 20 ms
-when drawn in a worker process (`make_renderer(process=True)`). Numbers and the benchmark:
-[docs/performance.md](docs/performance.md).
+Drawing a frame takes 2 to 14 ms on abra (the Jetson Orin), idle; the problem is the GIL. Over ROS
+2 on abra, with rclpy and one busy Python thread in the engine:
+
+| Where the feed runs                                   | Rate    | Camera stamp to UI, median | Frame      |
+| ----------------------------------------------------- | ------- | -------------------------- | ---------- |
+| in the engine's process (`InProcessRenderer`)         | 0.8 Hz  | 1278 ms                    | 1087 ms    |
+| a `Feed` in the engine, drawn in a worker (default)   | 20.5 Hz | 83 ms                      | 45 ms      |
+| the feed process (`feedproc.FeedProcess`)             | 24.0 Hz | 29 ms                      | 7.8 ms     |
+
+(Scan line with sparkles, a fake 640 x 400 camera at 30 Hz, 720 x 720 frames.) glibc's malloc
+also handed every frame's memory back to the kernel and faulted it in again; the worker and the
+feed process now tune it (`malloc.tune_malloc()`). The recommended setup, the numbers and the
+benchmarks: [docs/performance.md](docs/performance.md).
 
 ## Quick start
 
@@ -255,6 +264,8 @@ uv run --python 3.10 --with-editable . python tools/render_showcase.py          
 uv run --python 3.10 --with-editable . --with pytest pytest                      # the tests
 uvx ruff check . && uvx ruff format --check .                                    # lint
 uv run --python 3.10 --with-editable . python tools/bench_gil.py                 # draw time under GIL load
+uv run --python 3.10 --with-editable . python tools/bench_examples.py            # every example's frame
+uv run --python 3.10 --with-editable . python tools/bench_feed.py                # the feed, three ways, no ROS
 ```
 
 ## Using it in an engine
@@ -265,10 +276,15 @@ uv run --python 3.10 --with-editable . python tools/bench_gil.py                
 - **Image taps need `capability_engine` from `dev`** (rammp-kitchen-capability-engines): that is
   where `ctx.poll_ui_event()` returns `image_tapped` events. Everything else works with the
   released one.
-- **Draw in a worker process**: `renderer = make_renderer(process=True)` once, `close()` in a
-  `finally`. It starts with `spawn`, so a script that uses it keeps its top-level work under
-  `if __name__ == "__main__":`. Overlays and layers must pickle (module-level frozen dataclasses,
-  no lambdas).
+- **Run the feed in its own process**: `feedproc.FeedProcess(RosTransport(camera_topic))` once
+  in the engine's `__init__`, `begin(token)` / `end()` per run; the engine only sends the overlay
+  state ([docs/api.md](docs/api.md#the-feed-process-feedproc)). A `Feed` in the engine
+  (`ros.overlay_feed`) draws in a worker of its own by default; never draw in the engine's
+  process on the robot. Both start with `spawn`, so a script keeps its top-level work under
+  `if __name__ == "__main__":`. Overlays, programs and layers must pickle (module-level frozen
+  dataclasses, no lambdas).
+- **Malloc**: add `ENV MALLOC_MMAP_THRESHOLD_=33554432 MALLOC_TRIM_THRESHOLD_=268435456
+  MALLOC_TOP_PAD_=67108864` to the image ([docs/performance.md](docs/performance.md)).
 - The wiring (`ros.overlay_feed`, `ros.subscribe_camera`, `RunUI`, `Heartbeat`, the tap loop) is in
   each example's `engine_snippet.py`; [docs/api.md](docs/api.md) has the details.
 
@@ -306,6 +322,12 @@ renderer starts. Both are bundled under the SIL OFL. All engines on a robot use 
   Stopped frame shows only while the run is alive.
 - **The worker process with a shorter switch interval** (`w+sw` in docs/performance.md) wasn't
   measured on abra.
+- **The feed process on the robot**: measured over ROS 2 on abra in one container (a fake camera,
+  a busy thread for the engine, localhost DDS), not with the real wrist camera, the full stack, a
+  `--network host` container or RammpUI showing it. Not yet seen: the engine getting its session
+  token (`capability_engine` keeps it private), the panel shown while the frames come from another
+  node, tf in the feed process (`RosTransport(tf=True)`, untested), and the process's start and
+  exit alongside the engine's under sheppy.
 - RammpUI's own progress bar colour and its HUD's Lexend weight are assets, not code; the guide's
   values are chosen, not matched ([Sources](docs/STYLE_GUIDE.md#sources-and-what-was-not-adopted)).
 

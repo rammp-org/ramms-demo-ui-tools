@@ -15,7 +15,8 @@ examples/11_scan_sparkles/out/:
 It also prints the jitter: how far a sparkle moves between frames of a still camera with sensor
 noise. --bench times the frame with and without the effect at 720, in this process and in a
 worker (ProcessRenderer), idle and with a busy Python thread (docs/performance.md's `full`
-load). The microwave scene is example 06's, loaded from its preview.py. No ROS.
+load), on eight frames of fresh sensor noise in turn (a new camera frame every time). The
+microwave scene is example 06's, loaded from its preview.py. No ROS.
 """
 
 from __future__ import annotations
@@ -153,7 +154,8 @@ def _busy(stop: threading.Event) -> None:
 
 
 def bench(mw) -> None:
-    img = live(mw.shoot(mw.world(), mw.LOOK, steam=1.3), 0)
+    still = mw.shoot(mw.world(), mw.LOOK, steam=1.3)
+    imgs = [live(still, k) for k in range(8)]  # a new camera frame every time, as on the robot
     cells = []
     for name, process in (("in-process", False), ("worker", True)):
         with make_renderer(process=process) as r:
@@ -169,6 +171,7 @@ def bench(mw) -> None:
 
                     def one(fx=fx, k=k):
                         k[0] += 1
+                        img = imgs[k[0] % len(imgs)]
                         r.render(img, overlay(k[0] / 24.0, "Looking inside", fx), **_size(720))
 
                     row.append(time_frames(one, n=120, warmup=10))

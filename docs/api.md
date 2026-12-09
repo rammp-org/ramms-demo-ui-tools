@@ -20,6 +20,9 @@ them.
 | `feed`     | `Feed`, `STAGES`                                                                                                                                                          | The drawing thread: newest source + newest overlay, at a set rate, timed per stage    |
 | `process`  | `ProcessRenderer`, `InProcessRenderer`, `make_renderer(process)`                                                                                                          | Drawing in a worker process (off the GIL), or in-process, same interface              |
 | `ros`      | `image_array`, `image_data`, `image_msg`, `overlay_feed`, `subscribe_camera`, `tap_of`, `Heartbeat`                                                                       | sensor_msgs/Image to and from numpy, the feed on an engine's ctx, taps, the heartbeat |
+| `feedproc` | `FeedProcess`, `RosTransport`, `Scanning`, `FrameInfo`, `FakeTransport`, `FakeCamera`, `NO_TOKEN`                                                                         | The whole feed (camera, draw, publish) in a process of its own                        |
+| `malloc`   | `tune_malloc()`, `ENV_LINES`                                                                                                                                              | glibc keeps a frame's memory (the worker and feed process call it)                    |
+| `sparkles` | `ScanSparkles`, `edge_strength`, `edge_maps`, `sparkle_sites`                                                                                                             | Gold glints on the edges the scan line passes (example 11)                            |
 | `preview`  | `stand_in`, `stand_in_face`, `write_png`, `write_gif(..., keep=)`, `write_mp4`, `in_rammpui`, `time_frames`                                                               | Offline previews of a look, no robot                                                  |
 | `boxes`    | `Item`, `Boxes`, `draw_items`, `place_labels`, `leader_line`, `Box3D`, `project_box3d`, `cuboid_edges`, `reproject`, `BoxFollow`, `FramePicker`, ...                      | Labels that never collide, leaders, dimming; 3D boxes on a moving camera (example 04) |
 | `progress` | `panel_progress`, `FRACTION`, `PERCENT`, `Steps`, `StageTimer`, `estimate`, `ProgressBar`, `Shimmer`, `WaitPill`, `Checklist`                                             | The panel's progress dict and progress on the feed (example 03)                       |
@@ -165,16 +168,22 @@ For a source-sized mask in a layer: `m = layout.resample(mask, cv2.INTER_NEAREST
 
 ## The feed
 
+On the robot, prefer the feed process (next section): a `Feed` in the engine still decodes,
+encodes and publishes in the engine's process, and with rclpy and a busy thread there it held only
+20.5 Hz on abra (docs/performance.md).
+
 ```python
-renderer = make_renderer(process=True)  # once; close() at the end
-feed = ros.overlay_feed(ctx, hz=24.0, renderer=renderer, logger=self.get_logger())
+feed = ros.overlay_feed(ctx, hz=24.0, logger=self.get_logger())  # draws in its own worker
 ros.subscribe_camera(self, feed, "/wrist/color/image_raw")  # Image -> feed.set_source
 feed.set_overlay(Overlay(...))  # or a function now -> Overlay
 feed.start()
 ...
-feed.stop()
-renderer.close()
+feed.stop()  # also closes the feed's worker
 ```
+
+- `renderer=None` (the default) makes a `ProcessRenderer` the feed owns: created at the first frame,
+  closed at `stop()`. Pass a renderer to share one across runs (then close it yourself), or
+  `InProcessRenderer()` for tests and offline previews.
 
 - `set_source` and `set_overlay` only store a reference, so they are safe in ROS callbacks. Decoding,
   drawing, encoding and publishing all run on the feed's thread.
@@ -185,6 +194,69 @@ renderer.close()
   and total. A summary line is logged every 10 s and at `stop()`.
 - `feed.tick()` draws one frame synchronously, for tests and offline previews (pass a fake `clock`).
 - Showing the panel is separate: `ctx.set_overlay_visible(True)` or `with ui.overlay_shown():`.
+- A source is decoded once, however many frames are drawn from it (an animated overlay on a still
+  camera).
+
+## The feed process (`feedproc`)
+
+```python
+from ramms_ui_tools.feedproc import FeedProcess, RosTransport, Scanning
+
+# __init__: once (the process takes 1 to 3 s to start)
+self.fp = FeedProcess(RosTransport("/wrist/color/image_raw"), hz=24.0, logger=self.get_logger())
+
+# execute(): per run
+self.fp.begin(session_token)  # 16 bytes: the token capability_engine stamps on overlay frames
+try:
+    self.fp.set_overlay(Scanning(Overlay(scan_text="Looking inside", scan_sparkles=True)))
+    ...
+    self.fp.set_overlay(Overlay(title="Pick an item", boxes=boxes))  # camera-pixel boxes
+    xy = self.fp.to_source(tap_point)  # the last published frame's layout
+finally:
+    self.fp.end()
+
+# shutdown
+self.fp.close()
+```
+
+- The token: `capability_engine` keeps the run's session token private today
+  (`self._assigned_token`, what `ctx.publish_overlay_image` stamps). Using the feed process from an
+  engine needs a public accessor for it there (a small additive change), or reading the private one.
+- The process subscribes to the camera (sensor-data QoS) with an rclpy node of its own, draws, and
+  publishes `rammp_ui_bridge_interfaces/EngineOverlayImage(image, token)` on
+  `/engine_overlay/image_raw`, as `ctx.publish_overlay_image` does. The engine's process does none
+  of it: on abra it kept 24.0 Hz and ~30 ms camera-to-UI latency next to a busy thread, against 0.8
+  Hz in-process and 20.5 Hz with only the drawing in a worker.
+- `set_overlay(x)` sends `x` (pickled) only when it is a different object from the last one sent; it
+  never waits for a frame. `x` is an `Overlay`, drawn on every new camera frame, or a program: a
+  picklable object (a module-level frozen dataclass) with `at(now) -> Overlay`, run every tick in the
+  feed process. `Scanning(overlay, period_s=1.5, t0=0.0)` moves the scan line. Functions and lambdas
+  can't be sent; write a small program instead.
+- Boxes are camera pixels as the engine last sent them. To follow the camera from 3D poses in the
+  feed process, use `RosTransport(..., tf=True)` and a program with `uses_frame = True`: it gets
+  `at(now, frame)` with `frame.header` (the camera Image's) and `frame.tf` (a `tf2_ros.Buffer`).
+- A zero token (`NO_TOKEN`, standalone without the orchestrator) publishes nothing, as
+  capability_engine does; `end()` stops drawing and publishing until the next `begin()`.
+- `stats()` returns the process's per-stage times and frame count (waits for the reply: for logs and
+  benchmarks). The process logs its own `stages ms` line through the engine's logger every 10 s.
+- `image_only=True` publishes a plain `sensor_msgs/Image` instead (no token; RammpUI's bridge won't
+  show it), for a stack without `rammp_ui_bridge_interfaces`.
+- `FakeTransport(FakeCamera(), hz=30)` runs the same process without ROS, for tests and
+  `tools/bench_feed.py`.
+- Started with `spawn`: keep a script's top-level work under `if __name__ == "__main__":`. It exits
+  on `close()` or when the engine's process goes away.
+
+## Malloc (`malloc`)
+
+`tune_malloc()` tells glibc to keep freed memory (mmap threshold 32 MB, trim threshold 256 MB, top
+pad 64 MB), so a frame's temporaries are not page-faulted in again every frame. The render worker and
+the feed process call it at start. It returns False and does nothing off Linux glibc, or with
+`RAMMS_UI_TUNE_MALLOC=0`. `ENV_LINES` is the same as Dockerfile `ENV` settings, which cover a whole
+process from its start:
+
+```dockerfile
+ENV MALLOC_MMAP_THRESHOLD_=33554432 MALLOC_TRIM_THRESHOLD_=268435456 MALLOC_TOP_PAD_=67108864
+```
 
 ## ProcessRenderer
 

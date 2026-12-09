@@ -16,9 +16,12 @@ What it shows, in execute():
   - the scan ending the moment there is something to choose: the Overlay that shows the boxes
     has no `scanning`, so no gold. render() also refuses the sparkles while a box is selected or
     a countdown runs, so a mistake can't put scan gold next to the selected item's yellow;
-  - drawn in a worker process (make_renderer(process=True)): the effect is ~2 ms a frame there,
-    but drawn in the engine's own process next to a busy executor it costs hundreds of ms
-    (docs/performance.md; README "Cost").
+  - drawn in a worker process (make_renderer(process=True); a Feed's default too): the effect
+    is ~3 ms a frame there on the Jetson, but drawn in the engine's own process next to a busy
+    executor it costs hundreds of ms (docs/performance.md; README "Cost"). On the robot prefer
+    feedproc.FeedProcess, which also moves the camera subscription and publishing out of the
+    engine's process: Scanning(Overlay(..., scan_sparkles=fx), SCAN_S) replaces overlay() below
+    (docs/api.md, "The feed process").
 """
 
 import time
