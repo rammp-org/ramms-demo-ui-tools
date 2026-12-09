@@ -1,10 +1,12 @@
 """Example 13's run-throughs as numbered frames for the touchscreen test on RammpUI (abra):
-for each design and appliance, a directory `<design>_<appliance>/` of 720 x 720 frames
+for each design (floorbox: the scene camera's box on the floor, the microwave's ending in the
+wrist camera's ghost; zone, gauges: the wrist camera's alternatives) and appliance, a directory
+`<design>_<appliance>/` of 720 x 720 frames
 `NNNN.png` and, beside each, `NNNN.panel.json` ({"message": str, "buttons": [str]}: what the
 engine would send with RunUI.send for that frame). Meant to play at 4 fps (sim.FPS).
 
     uv run --python 3.10 --with-editable . python examples/13_placement_zone/abra_frames.py OUT
-        [--design zone gauges] [--appliance fridge microwave]
+        [--design floorbox zone gauges] [--appliance fridge microwave]
 """
 
 from __future__ import annotations
@@ -16,9 +18,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import kitchen  # noqa: E402
 import sim  # noqa: E402
 
-from ramms_ui_tools.lineup import DESIGNS  # noqa: E402
+from ramms_ui_tools.lineup import ALL_DESIGNS, FLOORBOX  # noqa: E402
 from ramms_ui_tools.preview import write_png  # noqa: E402
 
 
@@ -28,9 +31,14 @@ def write_frames(out: Path, design: str, app_name: str) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     for old in list(d.glob("*.png")) + list(d.glob("*.panel.json")):
         old.unlink()
-    for k, f in enumerate(sim.run(app)):
-        write_png(sim.frame_image(app, f.view, f.q, design), d / f"{k:04d}.png")
-        panel = {"message": f.panel[0], "buttons": list(f.panel[1])}
+    if design == FLOORBOX:
+        place = kitchen.PLACES[app_name]
+        frames = [(kitchen.frame_image(place, s), s.panel) for s in kitchen.run(place)]
+    else:
+        frames = [(sim.frame_image(app, f.view, f.q, design), f.panel) for f in sim.run(app)]
+    for k, (img, panel_) in enumerate(frames):
+        write_png(img, d / f"{k:04d}.png")
+        panel = {"message": panel_[0], "buttons": list(panel_[1])}
         (d / f"{k:04d}.panel.json").write_text(json.dumps(panel) + "\n")
     return d
 
@@ -38,7 +46,7 @@ def write_frames(out: Path, design: str, app_name: str) -> Path:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out", type=Path)
-    ap.add_argument("--design", nargs="*", default=list(DESIGNS), choices=DESIGNS)
+    ap.add_argument("--design", nargs="*", default=list(ALL_DESIGNS), choices=ALL_DESIGNS)
     ap.add_argument(
         "--appliance", nargs="*", default=list(sim.APPLIANCES), choices=list(sim.APPLIANCES)
     )

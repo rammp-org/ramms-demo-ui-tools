@@ -52,7 +52,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .parking import CHAIR, Face, Footprint, Offset, Pose2D, Tolerance, offset
+from .parking import CHAIR, Face, Footprint, Offset, ParkBox, Pose2D, Tolerance, offset
 
 FORMAT = "ramms-placement/1"
 SIM, ROBOT = "sim_plan", "robot"
@@ -490,17 +490,25 @@ class Margin:
         return np.array([self.x, self.y, self.yaw], float)
 
 
+# gen_1_5's footprint in base_link, a stand-in: parking.CHAIR (which puts base_link 0.49 m
+# behind the drive axle, as on flatbot) moved 0.49 m back. rammp-deployments
+# gen_1_5/transforms/world.yaml (2026-12-08 fit): "on gen_1_5 base_link is likely at the drive
+# axle". With CHAIR the footrests would reach 1.10 m ahead of base_link: past the fridge's handle
+# (0.92 m) at the data's own target. Measure the real chair.
+GEN15_FOOTPRINT = Footprint(back=CHAIR.back - 0.49, front=CHAIR.front - 0.49)
+
+
 @dataclass(frozen=True)
 class ChairMount:
     """The chair as the region sees it: arm_mount in base_link (on the floor) and the footprint
-    (whose centre is where the chair turns). Default gen_1_5's arm_mount (TF, 2026-12-09, as the
-    microwave line-up uses it) and parking's stand-in footprint."""
+    (whose centre is where the chair turns). Default gen_1_5's: arm_mount from TF (world.yaml,
+    2026-12-09) and GEN15_FOOTPRINT, centred on the drive axle."""
 
-    mount: Pose2D = Pose2D(0.077, 0.344, 0.0)
-    footprint: Footprint = CHAIR
+    mount: Pose2D = Pose2D(0.0775, 0.344, 0.0)
+    footprint: Footprint = GEN15_FOOTPRINT
 
 
-GEN15 = ChairMount()  # gen_1_5's arm_mount and the stand-in footprint
+GEN15 = ChairMount()  # gen_1_5's arm_mount and footprint
 TURNED = Pose2D(0.0, 0.0, math.pi)  # a Face's centre, facing into the appliance
 
 
@@ -522,6 +530,31 @@ class Slack:
         s = max(floor[1], min(-self.left[0], self.left[1]))
         w = max(floor[2], min(-self.yaw[0], self.yaw[1]))
         return Tolerance(along=a, across=s, yaw_deg=w)
+
+
+def grown_box(footprint: Footprint, slack: Slack, *, turns: int = 9) -> Footprint:
+    """The box a chair parks inside (in base_link at the target): `footprint` grown by `slack`.
+    Each edge moves out by the larger of
+      - the slack's own move toward that side: back / forward (`ahead`), right / left (`left`),
+        so the chair driven or shifted alone to the box's edge is still in the zone;
+      - the footprint's corners swept as the chair turns on the spot (about the footprint's
+        centre) through the yaw slack, so the chair turned alone as far as the data allows still
+        fits.
+    The box stays square to the target's heading. Moves combined (shifted AND turned) can fit
+    the box and be outside the zone: the region, not the box, says when the chair is in."""
+    cx, cy = footprint.centre
+    C = footprint.corners() - (cx, cy)
+    pts = [C]
+    for a in np.radians(np.linspace(slack.yaw[0], slack.yaw[1], turns)):
+        c, s = math.cos(a), math.sin(a)
+        pts.append(C @ np.array([[c, s], [-s, c]]))
+    P = np.vstack(pts) + (cx, cy)
+    return Footprint(
+        back=min(footprint.back + slack.ahead[0], float(P[:, 0].min())),
+        front=max(footprint.front + slack.ahead[1], float(P[:, 0].max())),
+        right=min(footprint.right + slack.left[0], float(P[:, 1].min())),
+        left=max(footprint.left + slack.left[1], float(P[:, 1].max())),
+    )
 
 
 @dataclass(frozen=True)
@@ -903,7 +936,8 @@ class ZoneFix:
     band        what a guide shows (PlacementRegion.slack_around the target)
     tolerance   the words' tolerance (slack's nearer side per axis, with a floor)
     zone_xy     the zone's cross-section at the target's heading, arm_mount polygons (m)
-    tasks       the tasks the zone is for"""
+    tasks       the tasks the zone is for
+    box         the box to park inside (parking.ParkBox in W): RegionSpot.box"""
 
     inside: bool
     here: tuple
@@ -915,6 +949,7 @@ class ZoneFix:
     zone_xy: tuple = ()
     tasks: tuple = ()
     band: Slack | None = None
+    box: ParkBox | None = None
 
 
 class RegionSpot:
@@ -923,17 +958,29 @@ class RegionSpot:
 
     anchor   the data's reference frame (the handle-bar front, x INTO the appliance) in the
              Face's frame (x out of the face, origin its centre): default the face's centre,
-             turned round. For a handle off the centre, Pose2D(0, offset, pi).
+             turned round. For a handle off the centre, Pose2D(0, offset, pi); from a handle
+             measured in W, anchor_for(face, handle_W).
+    aim      where to steer while outside: "nearest" (the zone's nearest robust point: the
+             wrist camera's line-up) or "box" (the most robust cell, the middle of the floor
+             box: one fixed place to drive to from far)
+
+    The box (box(face)): the chair's footprint at the most robust cell, grown by the slack
+    there (grown_box): "get the chair inside the box".
 
     fix(pose, face) -> ZoneFix, holding the in/out hysteresis and the last target. Call from one
     thread; reset() between runs."""
 
-    def __init__(self, region: PlacementRegion, anchor: Pose2D = TURNED):
+    def __init__(self, region: PlacementRegion, anchor: Pose2D = TURNED, *, aim: str = "nearest"):
         if region.empty:
             raise ValueError(f"no zone for {region.tasks}: {region.explain().short()}")
+        if aim not in ("nearest", "box"):
+            raise ValueError(f"aim {aim!r}: 'nearest' or 'box'")
         self.region = region
         self.anchor = anchor
+        self.aim = aim
         self.footprint = region.chair.footprint
+        self.box_slack = region.slack(region.robust)
+        self.box_footprint = grown_box(self.footprint, self.box_slack)
         self._slices: dict = {}
         self.reset()
 
@@ -959,6 +1006,10 @@ class RegionSpot:
         """The most robust cell's goal: before the first pose, and the guide's default."""
         return self.goal_for(self.region.robust, face)
 
+    def box(self, face: Face) -> ParkBox:
+        """The box to park inside, in W: the grown footprint at the most robust cell's goal."""
+        return ParkBox(self.default_goal(face), self.box_footprint)
+
     def zone_slice(self, yaw_deg: float) -> tuple:
         key = round(float(yaw_deg) * 2.0) / 2.0  # 0.5 deg
         if key not in self._slices:
@@ -975,6 +1026,8 @@ class RegionSpot:
         if self._inside:
             target = q
             self._target = None
+        elif self.aim == "box":
+            target = np.asarray(r.robust, float)
         else:
             target, _ = r.nearest(q, self._target)
             self._target = target
@@ -991,7 +1044,15 @@ class RegionSpot:
             self.zone_slice(target[2]),
             r.tasks,
             r.slack_around(target),
+            self.box(face),
         )
+
+
+def anchor_for(face: Face, handle_W, inward_yaw: float | None = None) -> Pose2D:
+    """RegionSpot's anchor for a reference point (the handle-bar front) measured in W: its
+    position, and the door's inward heading (default: into the face, face.yaw + pi)."""
+    yaw = face.yaw + math.pi if inward_yaw is None else inward_yaw
+    return face.frame.inverse() * Pose2D(float(handle_W[0]), float(handle_W[1]), yaw)
 
 
 def describe(region: PlacementRegion) -> dict:
@@ -1043,6 +1104,7 @@ __all__ = [
     "Explanation",
     "FORMAT",
     "GEN15",
+    "GEN15_FOOTPRINT",
     "Margin",
     "PlacementData",
     "PlacementRegion",
@@ -1051,6 +1113,8 @@ __all__ = [
     "RegionSpot",
     "SIM",
     "Slack",
+    "anchor_for",
+    "grown_box",
     "TaskInfo",
     "ZoneFix",
     "convert_grid_results",

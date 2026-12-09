@@ -1,23 +1,33 @@
 """Example 13 in an engine: a reference sketch, NOT run or imported by the tests.
 
 It needs the RAMMP stack: capability_engine and capability_ui (rammp-kitchen-capability-engines),
-rclpy, tf2_ros, sensor_msgs, a UI bridge and RammpUI, and something that measures the
-appliance's front a few times a second (the microwave line-up uses the open's own handle
-detector, microwave.perception.HandleDetector; the fridge, fridge_peering_mode's front_measure).
+rclpy, tf2_ros, sensor_msgs, a UI bridge and RammpUI; odom3d for the appliance from far; and,
+for the wrist camera's last centimetres, something that measures the appliance's front a few
+times a second (the microwave line-up uses the open's own handle detector,
+microwave.perception.HandleDetector; the fridge, fridge_peering_mode's front_measure).
 
-What it shows, at the view pose, before the task moves the arm toward the appliance:
-  - the region: the appliance's data file and the tasks this run will do; with no zone for all
-    of them, the panel says which task is the problem and offers the rest ("Line up for the
-    rest" / Stop), never a made-up target;
-  - the measurement: each look's front (the handle in arm_mount and the door's normal) moved
-    into odom with TF at the frame's stamp, the median of the last few as the appliance's
-    parking.Face in odom; the chair: odom -> base_link from TF, latest, every loop;
-  - one ParkModel(region=RegionSpot(...)) per measured face; the guide drawn by lineup on the
-    wrist camera's feed; the panel's sentence re-sent when its key changes, at most every 1.5 s;
-  - Open the door offered once lined up (Open anyway before); Stop ends the guide.
+The flow (the floor box first; the wrist ghost only for a tight task):
 
-It never moves the arm or the chair: the arm waits at the view pose, required_resources has no
-"base", and a Stop or a cancel just ends the guide.
+  1. The region: the appliance's data file and the tasks this run will do. With no zone for all
+     of them the panel says which task is the problem and offers the rest ("Line up for the
+     rest" / Stop), never a made-up target.
+  2. Far, on the SCENE camera (example 10's flow): the appliance's Face and handle in odom (from
+     odom3d's box, or a measured front); RegionSpot(aim="box"); one ParkModel(region=...) at
+     20 Hz on TF's odom -> base_link. Each scene frame draws the box (lineup.box_zone, projected
+     with the camera's pose at THAT frame's stamp) and the map draws the same box
+     (Parking.box). The words steer to the box's middle; parked means in the region (with its
+     hysteresis), which is what Open the door waits for. gen_1_5's scene camera (0.88 m up,
+     turned 19 deg left) sees the floor only from 0.9 to 1.5 m ahead of base_link, 0.3 to 0.9 m
+     past the footrests: the last metre is the map's and the words'.
+  3. Tight tasks only (lineup.is_tight: the box's slack under 3 cm or 2 deg on a side; the
+     microwave's four tasks): once within HANDOFF_M (0.30 m) of the target, the band says "Stop
+     here"; once the chair is still the arm moves to the view pose (self.arm.go_to_preset), and
+     the WRIST camera's ghost (lineup.lineup_overlay, design "zone") finishes the line-up on the
+     measured handle, with RegionSpot(aim="nearest") and the microwave line-up's tuning.
+  4. Open the door offered once lined up / parked (Open anyway before); Stop ends the guide.
+
+It never moves the chair: required_resources has "arm" only for the view pose, which is taken
+with the chair still. A Stop or a cancel ends the guide; the arm stays where it is.
 """
 
 import math
@@ -30,8 +40,18 @@ from capability_ui import STOP, RunUI, cancel_own_run
 
 from ramms_ui_tools import make_renderer
 from ramms_ui_tools.gestures import DOWN
-from ramms_ui_tools.lineup import MICROWAVE, LineUp, lineup_overlay, sentence
-from ramms_ui_tools.parking import NO_POSE, PARKED, Face, ParkModel, Pose2D
+from ramms_ui_tools.lineup import (
+    MICROWAVE,
+    LineUp,
+    box_sentence,
+    box_zone,
+    floorbox_overlay,
+    hand_off_now,
+    is_tight,
+    lineup_overlay,
+    sentence,
+)
+from ramms_ui_tools.parking import NO_POSE, PARKED, Face, Parking, ParkModel, Pose2D
 from ramms_ui_tools.place import Camera
 from ramms_ui_tools.placement import (
     GEN15,
@@ -39,17 +59,19 @@ from ramms_ui_tools.placement import (
     PlacementData,
     PlacementRegion,
     RegionSpot,
+    anchor_for,
     placement_from_front,
 )
 from ramms_ui_tools.ros import Heartbeat, overlay_feed, subscribe_camera
 
 NAME = "Microwave"
 TITLE = "Line up with the microwave"
-CAMERA = "/wrist_camera/color/image_raw"
-CAMERA_INFO = "/wrist_camera/color/camera_info"  # K and size, for wrist_camera()
+SCENE = "/scene_camera/color/image_raw"
+WRIST = "/wrist_camera/color/image_raw"
 W, BASE, MOUNT = "odom", "base_link", "arm_mount"
 DATA = Path(__file__).resolve().parent / "data" / "microwave.json"  # ship it with the engine
 TASKS = ("mw_open", "mw_grab", "mw_place", "mw_button")  # what this run will do
+VIEW_PRESET = "microwave_view"  # the open's view pose (a driver preset)
 OPEN = {"button_id": "open", "label": "Open the door"}
 ANYWAY = {"button_id": "open", "label": "Open anyway"}
 REST = {"button_id": "rest", "label": "Line up for the rest"}
@@ -65,7 +87,7 @@ def pose2d(T) -> Pose2D:
 
 class Capability(CapabilityEngine):
     display_name = NAME
-    required_resources = ["arm"]  # held still at the view pose; the chair is the person's
+    required_resources = ["arm"]  # only to take the view pose, with the chair still
     actions = [Action("line_up", "Line up with the microwave", params_schema={"type": "object"})]
 
     def execute(self, action_id, params, ctx):
@@ -73,27 +95,102 @@ class Capability(CapabilityEngine):
         ui = RunUI(ctx, NAME, cancel=lambda: cancel_own_run(self), logger=log)
         hb = Heartbeat(ctx, period_s=20.0)  # the orchestrator cancels a run silent for 120 s
         hb.start()
-        hb.progress("line_up", 0.0, "lining up the chair")
-        data = PlacementData.load(DATA)
-        T_base_mount = self.lookup(BASE, MOUNT)  # gen_1_5: (0.077, 0.344, 0.502)
-        chair = GEN15 if T_base_mount is None else ChairMount(pose2d(T_base_mount))
-        region = PlacementRegion(data, params.get("tasks", TASKS), chair=chair)
-        if region.empty:  # say why, offer the rest: never a target the data doesn't back
-            e = region.explain()
-            if not e.partial:
-                raise EngineError(e.sentence("microwave"))
-            if ui.ask(e.sentence("microwave"), [REST, STOP]) != "rest":  # Stop raises
-                hb.stop()
+        try:
+            hb.progress("line_up", 0.0, "lining up the chair")
+            T_base_mount = self.lookup(BASE, MOUNT)  # gen_1_5: (0.0775, 0.344, 0.502)
+            chair = GEN15 if T_base_mount is None else ChairMount(pose2d(T_base_mount))
+            region = PlacementRegion(
+                PlacementData.load(DATA), params.get("tasks", TASKS), chair=chair
+            )
+            if region.empty:  # say why, offer the rest: never a target the data doesn't back
+                e = region.explain()
+                if not e.partial:
+                    raise EngineError(e.sentence("microwave"))
+                if ui.ask(e.sentence("microwave"), [REST, STOP]) != "rest":  # Stop raises
+                    return {"lined_up": False}
+                region = region.with_tasks(e.partial)
+            p = self._floor_box(ui, ctx, region)
+            if p is not None and p.state == PARKED:
+                return {"lined_up": True}
+            if p is None:  # Open anyway pressed on the scene camera
                 return {"lined_up": False}
-            region = region.with_tasks(e.partial)
+            # a tight task, stopped within HANDOFF_M: the arm takes the view pose, the wrist
+            # camera finishes (the chair is still: the band said "Stop here" until it was)
+            hb.progress("line_up", 0.5, "the arm moves to look")
+            ui.send("The arm is moving to look at the microwave.", [STOP])
+            self.arm.go_to_preset(VIEW_PRESET)
+            return {"lined_up": self._wrist_ghost(ui, ctx, region)}
+        finally:
+            hb.stop()
 
+    # ------------------------------------------------------------ far: the floor box
+
+    def _floor_box(self, ui, ctx, region) -> Parking | None:
+        """The scene camera's box until parked, or (a tight task) until stopped within
+        HANDOFF_M. None when Open anyway was pressed."""
+        face, handle_W = self.find_appliance()  # odom3d's box / a measured front, in odom
+        spot = RegionSpot(region, anchor_for(face, handle_W), aim="box")
+        tight = is_tight(spot)
+        model = ParkModel(None, face, region.chair.footprint, region=spot, task="open the door")
+        box = spot.box(face)
+        state = {"parking": None, "stop": False}
+        renderer = make_renderer(process=True)
+        feed = overlay_feed(ctx, hz=15.0, aspect=1.0, height=720, renderer=renderer)
+
+        def frame(_now):  # the feed's thread; T_cam_W at the frame's stamp (example 10's decode)
+            p = state["parking"]
+            T_cam_W, K = self.scene_camera_at_frame()
+            zone = None if T_cam_W is None else box_zone(box, T_cam_W, K)
+            return floorbox_overlay(
+                p,
+                zone,
+                appliance="microwave",
+                button=OPEN["label"],
+                panel_side=PANEL_SIDE,
+                stop="Stop here" if state["stop"] else "",
+            )
+
+        subscribe_camera(self, feed, SCENE)
+        feed.set_overlay(frame)
+        feed.start()
+        ui.show_overlay()
+        said, said_at = None, 0.0
+        try:
+            while True:
+                p = model.update(self.chair(), time.monotonic())
+                state["parking"] = p
+                if p.state == PARKED:
+                    ui.send(box_sentence(p, "microwave", OPEN["label"])[0], [OPEN, STOP])
+                    if ui._wait({"open"}, None) == "open":  # Stop raises
+                        return p
+                if tight and (state["stop"] or hand_off_now(p)):
+                    state["stop"] = True
+                    if p.stopped:  # still for ParkModel's stop_s: take the view pose
+                        return p
+                text, key = box_sentence(p, "microwave", OPEN["label"], ANYWAY["label"])
+                if state["stop"]:
+                    text, key = "Stop here. The arm will look to line up the last cm.", ("stop",)
+                if key != said and time.monotonic() - said_at >= MIN_SAY_S:
+                    ui.send(text, [ANYWAY, STOP])
+                    said, said_at = key, time.monotonic()
+                if ui._wait({"open"}, LOOP_S) == "open":
+                    return None
+        finally:
+            feed.stop()
+            renderer.close()
+            ui.hide_overlay()
+
+    # ------------------------------------------------------------ near: the wrist ghost
+
+    def _wrist_ghost(self, ui, ctx, region) -> bool:
+        """At the view pose: the measured handle, the ghost, until Open (lined up or anyway)."""
         T_mount_cam, K, size = self.wrist_camera()  # at the view pose, from TF and camera_info
         lu = LineUp(
             MICROWAVE, Camera(K, T_mount_cam, size), region.chair, span_m=0.5, crop_on=region.robust
         )
         renderer = make_renderer(process=True)
-        feed = overlay_feed(ctx, hz=15.0, aspect=1.0, height=720, renderer=renderer, logger=log)
-        subscribe_camera(self, feed, CAMERA)
+        feed = overlay_feed(ctx, hz=15.0, aspect=1.0, height=720, renderer=renderer)
+        subscribe_camera(self, feed, WRIST)
         faces, model, model_face, spot = [], None, None, None
         state = {"parking": None}
 
@@ -102,7 +199,7 @@ class Capability(CapabilityEngine):
             if model is not None:
                 p = model.update(self.chair(), time.monotonic())
                 state["parking"] = p
-            view = lu.view(p) if p is not None else lu.view(_no_pose())
+            view = lu.view(p if p is not None else Parking(NO_POSE, label="microwave"))
             return lineup_overlay(
                 view, "zone", title=TITLE, button=OPEN["label"], panel_side=PANEL_SIDE
             )
@@ -116,10 +213,9 @@ class Capability(CapabilityEngine):
                 front = self.measure_front()  # (handle (3), normal (3), stamp) or None
                 if front is not None:
                     handle, normal, stamp = front
-                    T = self.lookup(W, MOUNT, stamp)  # arm_mount in odom when the frame was taken
+                    T = self.lookup(W, MOUNT, stamp)  # arm_mount in odom at the frame's stamp
                     x, y, yaw = placement_from_front(handle, normal)  # the reference in arm_mount
-                    ref = pose2d(T) * Pose2D(x, y, math.radians(yaw))  # ... in odom
-                    faces = (faces + [ref])[-FACE_MEDIAN_N:]
+                    faces = (faces + [pose2d(T) * Pose2D(x, y, math.radians(yaw))])[-FACE_MEDIAN_N:]
                     face = _median_face(faces)
                     if model is None or _moved(face, model_face):
                         # the reference IS the face's frame turned round: RegionSpot's default
@@ -144,11 +240,8 @@ class Capability(CapabilityEngine):
                         ui.send(text, [OPEN if p.state == PARKED else ANYWAY, STOP])
                         said, said_at = key, time.monotonic()
                 if ui._wait({"open"}, LOOP_S) == "open":  # as line_up.py; Stop raises
-                    lined = p is not None and p.state == PARKED
-                    log.info(f"line-up: Open pressed, lined up: {lined}")
-                    return {"lined_up": lined}
+                    return p is not None and p.state == PARKED
         finally:
-            hb.stop()
             feed.stop()
             renderer.close()
             ui.hide_overlay()
@@ -163,6 +256,16 @@ class Capability(CapabilityEngine):
         """T_target_source (4 x 4) from TF at `stamp` (None: latest), or None (example 10)."""
         ...
 
+    def find_appliance(self):
+        """(parking.Face, the handle bar's front (x, y)) in odom, from far: odom3d's box
+        (example 10's face_of) and where the handle is on that front (the microwave: its right
+        edge, hinge on the left), or fridge_peering_mode's measured front."""
+        ...
+
+    def scene_camera_at_frame(self):
+        """(T_cam_W 4 x 4 at the shown frame's stamp, K scaled to it), example 10's decode."""
+        ...
+
     def wrist_camera(self):
         """(T_mount_cam optical 4 x 4, K 3 x 3, (w, h)) at the view pose."""
         ...
@@ -171,12 +274,6 @@ class Capability(CapabilityEngine):
         """One look: the handle (bar front, mid height) and the door's normal in arm_mount, and
         the frame's stamp; None when the look found no handle."""
         ...
-
-
-def _no_pose():
-    from ramms_ui_tools.parking import Parking
-
-    return Parking(NO_POSE, label="microwave")
 
 
 def _median_face(refs) -> Face:

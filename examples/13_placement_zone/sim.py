@@ -302,20 +302,33 @@ class Frame:
     state: str
 
 
-def run(app: Appliance, *, look_s=0.75, hold_s=2.0, empty_s=2.5, max_s=60.0) -> list[Frame]:
+def run(
+    app: Appliance,
+    *,
+    look_s=0.75,
+    hold_s=2.0,
+    empty_s=2.5,
+    max_s=60.0,
+    tasks=None,
+    start=None,
+    t0=0.0,
+) -> list[Frame]:
     """The whole run-through, one Frame per 1/FPS s: (the microwave: the five tasks have no
-    zone, said for `empty_s`, then the rest), looking, lining up, lined up for `hold_s`."""
+    zone, said for `empty_s`, then the rest), looking, lining up, lined up for `hold_s`.
+    `tasks` and `start` (a placement) override the appliance's: the floor box's hand-off starts
+    here with the four tasks, from where the chair stopped, at time t0."""
     frames: list[Frame] = []
-    full = region_for(app)
+    full = region_for(app, tasks)
     region = full
     lu = LineUp(app.front, app.camera, full.chair, span_m=app.span_m)
     face = FACE[app.name]
-    t = 0.0
+    start = app.start if start is None else tuple(start)
+    t = t0
     dt = 1.0 / FPS
     if full.empty:
         e = full.explain()
         spot0 = RegionSpot(full.with_tasks(e.partial))
-        pose = spot0.goal_for(app.start, face)
+        pose = spot0.goal_for(start, face)
         q = tuple(spot0.placement(pose, face))
         view = lu.empty_view(e, q)
         panel = (e.sentence(app.name), ["Line up for the rest", "Stop"])
@@ -324,7 +337,7 @@ def run(app: Appliance, *, look_s=0.75, hold_s=2.0, empty_s=2.5, max_s=60.0) -> 
             t += dt
         region = full.partial()
     spot, model = model_for(region, app)
-    pose = spot.goal_for(app.start, face)
+    pose = spot.goal_for(start, face)
     lu = LineUp(app.front, app.camera, region.chair, span_m=app.span_m, crop_on=region.robust)
     driver = Driver()
     anyway = "Open anyway"
@@ -351,7 +364,7 @@ def run(app: Appliance, *, look_s=0.75, hold_s=2.0, empty_s=2.5, max_s=60.0) -> 
             parked_at = t
         if parked_at is not None and t - parked_at >= hold_s:
             break
-        if t > max_s:
+        if t - t0 > max_s:
             raise RuntimeError(f"{app.name}: not lined up in {max_s} s, at {q}")
     return frames
 

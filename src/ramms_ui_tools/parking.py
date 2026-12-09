@@ -138,6 +138,38 @@ CHAIR = Footprint()
 
 
 @dataclass(frozen=True)
+class ParkBox:
+    """A box on the floor to park the whole chair inside: `footprint` (an outline in a base_link
+    frame, as a Footprint) at `goal` (that base_link's pose: in W from placement.RegionSpot.box,
+    in the chair's frame in Parking.box). floor_zone(box.goal, T, K, box.footprint) draws it on a
+    camera image; the mini-map draws the same box."""
+
+    goal: Pose2D
+    footprint: Footprint
+
+    def corners(self) -> np.ndarray:
+        """4 x 2 in the goal's parent frame: back right, front right, front left, back left."""
+        return self.goal.points(self.footprint.corners())
+
+    def contains(self, pose: Pose2D, footprint: Footprint, slop: float = 1e-9) -> bool:
+        """Whether a chair (`footprint`, base_link at `pose`, same frame as goal) is wholly
+        inside the box."""
+        p = self.goal.inverse() * pose
+        c = p.points(footprint.corners())
+        b = self.footprint
+        return bool(
+            np.all(c[:, 0] >= b.back - slop)
+            and np.all(c[:, 0] <= b.front + slop)
+            and np.all(c[:, 1] >= b.right - slop)
+            and np.all(c[:, 1] <= b.left + slop)
+        )
+
+    def moved(self, pose: Pose2D) -> ParkBox:
+        """The box seen from `pose` (pose.inverse() applied: W -> that frame)."""
+        return ParkBox(pose * self.goal, self.footprint)
+
+
+@dataclass(frozen=True)
 class Face:
     """An object's front on the floor, in W: its centre (x, y), the heading `yaw` of its outward
     normal (out of the object, toward the room), its `width` and the object's `depth` behind it
@@ -413,6 +445,7 @@ class Parking:
     stopped: bool = False
     label: str = ""  # the object's name
     zone: object = None  # with ParkModel(region=...): the region's placement.ZoneFix
+    box: ParkBox | None = None  # with a region: the box to park inside, in the chair's frame
 
     @property
     def parked(self) -> bool:
@@ -427,7 +460,18 @@ class Parking:
             out.append(replace(zone, label="" if self.parked else zone.label))
         if self.goal is not None:
             avoid = () if zone is None else zone.avoid()
-            out.append(MiniMap(self.footprint, self.goal, self.face, self.span, corner, avoid, top))
+            out.append(
+                MiniMap(
+                    self.footprint,
+                    self.goal,
+                    self.face,
+                    self.span,
+                    corner,
+                    avoid,
+                    top,
+                    box=self.box,
+                )
+            )
         if self.parked:
             out.append(StatusPill("Parked"))
         return tuple(out)
@@ -640,11 +684,12 @@ class ParkModel:
             return [self._turn(-off.yaw)]
         return []
 
-    def _span_for(self, goal_c: Pose2D, face_c: Face) -> float:
-        """The smallest zoom showing the goal's footprint and the face, held until the next
-        smaller one fits with a tenth to spare."""
+    def _span_for(self, goal_c: Pose2D, face_c: Face, box: ParkBox | None = None) -> float:
+        """The smallest zoom showing the goal's footprint (or the box) and the face, held until
+        the next smaller one fits with a tenth to spare."""
         fp = self.footprint
-        pts = np.vstack([goal_c.points(fp.corners()), face_c.edge()])
+        goal_pts = goal_c.points(fp.corners()) if box is None else box.corners()
+        pts = np.vstack([goal_pts, face_c.edge()])
         cx, cy = fp.centre
         need = float(np.max(np.hypot(pts[:, 0] - cx, pts[:, 1] - cy))) + 0.45  # its name too
         if need > self._span:  # out at once
@@ -727,6 +772,9 @@ class ParkModel:
         inv = pose.inverse()
         face_c = self.face.moved(inv)
         goal_c = inv * self.goal
+        box_c = None
+        if fix is not None and getattr(fix, "box", None) is not None:
+            box_c = fix.box.moved(inv)
         sentence, say = self._sentence(state, limit, steps)
         return Parking(
             state,
@@ -740,10 +788,11 @@ class ParkModel:
             goal_c,
             face_c,
             self.footprint,
-            self._span_for(goal_c, face_c),
+            self._span_for(goal_c, face_c, box_c),
             still,
             label,
             fix,
+            box_c,
         )
 
     def _nudge(self, off: Offset) -> Step:
@@ -986,7 +1035,9 @@ class MiniMap:
     `span` m fit between the chair's centre and the card's top.
 
     The card takes the bottom `corner` unless another hides clearly less of `avoid`
-    ((x0, y0, x1, y1, weight) source px: the floor zone), then the top corners when `top`."""
+    ((x0, y0, x1, y1, weight) source px: the floor zone), then the top corners when `top`.
+    With `box` (a ParkBox in the chair's frame) the yellow target is that box, not the goal's
+    footprint: the same box as on the floor."""
 
     footprint: Footprint
     goal: Pose2D
@@ -996,6 +1047,7 @@ class MiniMap:
     avoid: tuple = ()
     top: bool = True
     z: float = Z_MAP
+    box: ParkBox | None = None
 
     def place(self, canvas, layout) -> tuple[int, int] | None:
         S = canvas.px(MAP_PX)
@@ -1064,7 +1116,9 @@ class MiniMap:
                 cv2.polylines(roi, [edge], False, white, thick, cv2.LINE_AA, shift=4)
                 o = to_card(self.face.outline())  # the name goes past the object's far side
                 label_at = (o[:, 0].mean(), o[:, 1].min())
-            g = to_card(self.goal.points(fp.corners()))
+            g = to_card(
+                self.box.corners() if self.box is not None else self.goal.points(fp.corners())
+            )
             gm = np.zeros(roi.shape[:2], np.uint8)
             cv2.fillPoly(gm, [_ipts(g, ox, oy)], 255, cv2.LINE_AA, shift=4)
             Canvas(roi, canvas.bgr).tint(gm, 0, 0, ROLE_SELECTED, 0.22)
@@ -1106,6 +1160,7 @@ __all__ = [
     "NO_POSE",
     "Offset",
     "PARKED",
+    "ParkBox",
     "ParkModel",
     "Parking",
     "Pose2D",

@@ -39,14 +39,18 @@ from .guides import CHAIR as DRIVING
 from .guides import RIGHT, OwnerChip, PressBand
 from .parking import (
     BACK,
+    FAR,
     FORWARD,
+    NEAR,
     NO_POSE,
     PARKED,
     SETTLING,
     TURN_LEFT,
     TURN_RIGHT,
+    FloorZone,
     Parking,
     StatusPill,
+    floor_zone,
     turn_level,
 )
 from .place import Camera
@@ -62,7 +66,11 @@ from .style import (
     WHITE,
 )
 
-DESIGNS = ("zone", "gauges")
+DESIGNS = ("zone", "gauges")  # the wrist camera's designs (lineup_overlay)
+FLOORBOX = "floorbox"  # the scene camera's box on the floor (floorbox_overlay)
+ALL_DESIGNS = (FLOORBOX, *DESIGNS)
+HANDOFF_M = 0.30  # a tight task hands off to the wrist camera within this of its target
+TIGHT_M, TIGHT_DEG = 0.03, 2.0  # tight: the box's slack under this on a side of some axis
 BAND_MAX_M = 0.15  # the slack band is drawn at most this far either way
 
 # ================================================================ geometry
@@ -607,8 +615,88 @@ def lineup_overlay(
     return Overlay(hints=hints, crop=view.crop, layers=tuple(layers))
 
 
+# ================================================================ the floor box (scene camera)
+
+
+def is_tight(spot, tight_m: float = TIGHT_M, tight_deg: float = TIGHT_DEG) -> bool:
+    """Whether a RegionSpot's box is too snug to finish on the scene camera: on some axis a side
+    of its slack is under tight_m / tight_deg. Then the guide hands off to the wrist camera's
+    ghost (the zone design) at the view pose for the last centimetres."""
+    s = spot.box_slack
+    return (
+        min(-s.ahead[0], s.ahead[1], -s.left[0], s.left[1]) < tight_m
+        or min(-s.yaw[0], s.yaw[1]) < tight_deg
+    )
+
+
+def hand_off_now(parking: Parking, handoff_m: float = HANDOFF_M) -> bool:
+    """For a tight task: time to stop the chair and take the arm to the view pose (the chair
+    within handoff_m of the target and not yet in the zone)."""
+    return parking.state in (NEAR, FAR) and parking.distance <= handoff_m
+
+
+def box_zone(box, T_cam_W, K, *, label: str = "park inside") -> FloorZone:
+    """The floor box (a parking.ParkBox in W) on a camera image: parking.floor_zone with the
+    box's outline (its front edge, where the footrests stop, drawn thicker)."""
+    return floor_zone(box.goal, T_cam_W, K, box.footprint, label=label)
+
+
+def box_sentence(
+    parking: Parking | None, appliance: str, button: str, anyway: str = ""
+) -> tuple[str, tuple]:
+    """The panel's sentence for the floor box and its key (re-send when the key changes)."""
+    more = f" Or press {anyway}." if anyway else ""
+    if parking is None or parking.state == NO_POSE:
+        return f"Looking for the {appliance}. Keep the chair still for a moment.", (NO_POSE,)
+    if parking.state == PARKED:
+        return f"Parked at the {appliance}. Press {button}.", (PARKED,)
+    if parking.state == SETTLING:
+        return "Stop here.", (SETTLING,)
+    if parking.state == FAR:
+        return (
+            f"Drive the chair into the yellow box in front of the {appliance}.{more}",
+            (FAR,),
+        )
+    return (
+        "Nearly there. Get the whole chair inside the box: the map in the corner shows it, "
+        f"and the words under the camera.{more}",
+        (NEAR,),
+    )
+
+
+def floorbox_overlay(
+    parking: Parking | None,
+    zone: FloorZone | None = None,
+    *,
+    appliance: str = "",
+    button: str = "Open the door",
+    panel_side: str = RIGHT,
+    message: str = "",
+    stop: str = "",
+) -> Overlay:
+    """The scene camera's frame for the floor box: the chip and title ("Drive to the fridge",
+    "Parked at the fridge"), the box on the floor with "park inside", the From above map with the
+    same box, the words, then "Parked" and the press prompt (Parking.apply, example 10's look).
+    `message`: a pill instead (no zone, the arm moving); `stop`: the band's words instead of
+    the moves (a tight task's hand-off: "Stop here")."""
+    name = f"the {appliance}" if appliance else "it"
+    parked = parking is not None and parking.state == PARKED
+    title = f"Parked at {name}" if parked else f"Drive to {name}"
+    ov = Overlay(layers=(OwnerChip(DRIVING, "", title=title),))
+    if message or parking is None or parking.state == NO_POSE:
+        text = message or (f"Looking for {name}" if appliance else "Looking")
+        return replace(ov, message=text)
+    ov = parking.apply(ov, zone, button=button, panel_side=panel_side)
+    if stop and not parked:
+        ov = replace(ov, hints=(stop,))
+    return ov
+
+
 __all__ = [
+    "ALL_DESIGNS",
     "DESIGNS",
+    "FLOORBOX",
+    "HANDOFF_M",
     "FRIDGE",
     "MICROWAVE",
     "FrontShape",
@@ -619,9 +707,14 @@ __all__ = [
     "SlackBand",
     "SlackGauges",
     "ZoneTopView",
+    "box_sentence",
+    "box_zone",
     "crop_round",
+    "floorbox_overlay",
     "gauges",
+    "hand_off_now",
     "hint",
+    "is_tight",
     "lineup_overlay",
     "sentence",
 ]

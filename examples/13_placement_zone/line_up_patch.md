@@ -31,6 +31,23 @@ than the reference. So:
 - For a run that also takes out and places, the region is what the data has; check it on the arm
   before trusting it.
 
+## The footprint: where the chair turns
+
+`line_up.py` uses `FOOTPRINT = Footprint()`, parking's stand-in, which puts base_link 0.49 m
+behind the drive axle as on flatbot. With `T_BASE_ARM_GEN15` (arm_mount 0.0775 m ahead of
+base_link) that footprint's front is 1.10 m ahead of base_link, past the handle (0.76 m) at the
+reference placement, and ParkModel measures the offsets and turns at a point 0.5 m ahead of
+where the chair turns. rammp-deployments `gen_1_5/transforms/world.yaml` (2026-12-08 fit): "on
+gen_1_5 base_link is likely at the drive axle". `placement.GEN15_FOOTPRINT` is the same
+stand-in outline moved 0.49 m back; the patch uses it. Measure the real chair.
+
+## Where this fits: after the floor box
+
+Example 13's main design brings the chair to the microwave on the scene camera (a box on the
+floor sized from the data) and hands off to this guide at the view pose once within 0.30 m,
+because the microwave's zone is too snug (1 to 2 cm along) to finish from the scene camera. This
+patch is that last step: the wrist camera's ghost on the region. See the example's README.
+
 ## The patch
 
 ### node.py: two params
@@ -50,8 +67,11 @@ Copy `examples/13_placement_zone/data/microwave.json` into the package's config.
 ```diff
 @@ imports
 +from ramms_ui_tools.lineup import SlackGauges, gauges as zone_gauges
-+from ramms_ui_tools.placement import ChairMount, PlacementData, PlacementRegion, RegionSpot
-+from ramms_ui_tools.placement import placement_from_front
++from ramms_ui_tools.placement import GEN15_FOOTPRINT, ChairMount, PlacementData, PlacementRegion
++from ramms_ui_tools.placement import RegionSpot, placement_from_front
+@@
+-FOOTPRINT = Footprint()
++FOOTPRINT = GEN15_FOOTPRINT  # round gen_1_5's drive axle (base_link), not 0.5 m ahead of it
 @@ class Guide
 -    def __init__(self, ref, T_base_arm, T_arm_cam, K, src_size, tolerance, odom, clock=time.monotonic):
 +    def __init__(self, ref, T_base_arm, T_arm_cam, K, src_size, tolerance, odom, clock=time.monotonic,
