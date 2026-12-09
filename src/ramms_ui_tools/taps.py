@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
+from .boxes import Item
 from .render import Z_BANDS, Z_LAYER
 from .style import BAND, DARK_TEXT, ITEM_BLUE, LETTERBOX, ROLE_SELECTED, WHITE
 
@@ -498,6 +499,16 @@ class MaskLayer:
     others: bool = True
     fill_alpha: float = 0.35
     z: float = Z_LAYER
+
+    @property
+    def items(self) -> tuple:
+        """The masks' boxes as boxes.Item (the picked one selected): what guides.avoid_boxes reads,
+        so a control guide's dial keeps off the masks as it does off boxes."""
+        return tuple(
+            Item(s.box, s.label, i == self.picked)
+            for i, s in enumerate(self.shapes)
+            if s.box is not None
+        )
 
     def draw(self, canvas, layout) -> None:
         rest = [s for i, s in enumerate(self.shapes) if i != self.picked]
