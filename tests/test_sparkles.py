@@ -226,6 +226,91 @@ def test_the_worker_draws_the_same_pixels():
     assert np.array_equal(out, render(shelf(), ov, **SQ))
 
 
+# ---------------------------------------------------------------- the same look as before
+
+
+def _old_shrink(img, width):
+    """The edge image as sparkles.py made it before the ARM speed-up (a bilinear resize to twice
+    the width, then pyrDown)."""
+    h, w = img.shape[:2]
+    ww = int(min(width, w))
+    wh = max(2, int(round(h * ww / float(w))))
+    return cv2.pyrDown(cv2.resize(img, (2 * ww, 2 * wh), interpolation=cv2.INTER_LINEAR))
+
+
+def _against_reference(scenes, phases=(0.15, 0.4, 0.66, 0.9)):
+    """(new light / old light, mean |new - old|, % of pixels off by more than 16, max |d|)
+    over the scenes and phases: the layer against tests/sparkles_reference.py (the code before
+    the speed-up)."""
+    import sparkles_reference as ref
+
+    old_l = new_l = 0
+    diffs = []
+    for img in scenes:
+        for ph in phases:
+            base = render(img, Overlay(scanning=ph), **SQ).astype(int)
+            old = render(img, Overlay(scanning=ph, layers=(ref.ScanSparkles(ph),)), **SQ)
+            new = render(img, Overlay(scanning=ph, layers=(ScanSparkles(ph),)), **SQ)
+            old_l += (old - base).sum()
+            new_l += (new - base).sum()
+            diffs.append(np.abs(new.astype(int) - old))
+    d = np.stack(diffs)
+    return new_l / old_l, d.mean(), 100.0 * (d > 16).mean(), int(d.max())
+
+
+def test_the_light_is_drawn_as_before(monkeypatch):
+    """With the old edge image, the fast drawing (8-bit light, the trail scaled up, the line's
+    rows lit one by one, glints as sprites) gives the old frame to within a few grey levels."""
+    monkeypatch.setattr(S, "_shrink", _old_shrink)
+    monkeypatch.setattr(S, "FLOOR", 60.0)  # the old floor, for the old edge image
+    S._MEMO.clear()
+    ratio, mean, off, worst = _against_reference([shelf(), noisy(shelf(), 3)])
+    assert 0.9 < ratio < 1.05 and mean < 0.15 and off == 0.0 and worst <= 24
+
+
+def test_it_looks_as_before():
+    """The whole layer (its edge image is now made differently: cheaper, steadier) against the
+    old one: about as much light, a few pixels differ (which weak edges pass, where a sparkle
+    sits)."""
+    S._MEMO.clear()
+    ratio, mean, off, _ = _against_reference([shelf(), noisy(shelf(), 3)])
+    assert 0.85 < ratio < 1.15 and mean < 0.6 and off < 1.0
+
+
+def test_the_edge_memo_is_pure():
+    """The same image twice: the edges are reused and the frame is the same; a changed image is
+    measured afresh (one pixel is enough)."""
+    img = shelf()
+    S._MEMO.clear()
+    a = render(img, Overlay(scanning=0.5, scan_sparkles=True), **SQ)
+    maps = next(iter(S._MEMO.values()))[1]
+    b = render(img, Overlay(scanning=0.5, scan_sparkles=True), **SQ)
+    assert np.array_equal(a, b) and next(iter(S._MEMO.values()))[1] is maps
+    moved = img.copy()
+    cv2.rectangle(moved, (300, 40), (340, 90), (250, 250, 250), -1)  # stand-in scene
+    c = render(moved, Overlay(scanning=0.5, scan_sparkles=True), **SQ)
+    assert next(iter(S._MEMO.values()))[1] is not maps
+    S._MEMO.clear()
+    assert np.array_equal(c, render(moved, Overlay(scanning=0.5, scan_sparkles=True), **SQ))
+
+
+def test_overlapping_glints_add_up():
+    """Two glints on the same pixel: twice the light (the sprites add, saturating)."""
+    st = S._stamp(1.0)
+    one = np.zeros((80, 80, 3), np.uint8)
+    two = one.copy()
+    sp = S.Sparkles(np.array([40.2]), np.array([40.7]), np.array([0.3]), np.array([0]))
+    st.draw(one, sp, (255, 194, 61), (255, 255, 255))
+    st.draw(
+        two,
+        S.Sparkles(*(np.repeat(v, 2) for v in (sp.x, sp.y, sp.a, sp.cell))),
+        (255, 194, 61),
+        (255, 255, 255),
+    )
+    assert one[40, 40].max() > 0
+    assert np.array_equal(two, np.minimum(one.astype(int) * 2, 255).astype(np.uint8))
+
+
 def test_the_effect_is_cheap():
     """Loose (CI machines vary): the laptop measures ~2 ms; under 15 ms median here."""
     img = shelf()
