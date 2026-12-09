@@ -200,6 +200,25 @@ It never drives.
 
 [examples/10_drive_to_spot](examples/10_drive_to_spot/README.md)
 
+### 11 Scan sparkles
+
+An optional finish for the scan line: the outlines it passes glow gold and shed small glints
+that twinkle and fade behind it, so the scan reads as the robot picking out shapes.
+
+![The scan line sweeps a dim microwave; the outlines it passes glow gold and twinkle, then fade](examples/11_scan_sparkles/out/microwave.gif)
+
+- Edges come from the frame already drawn (a light edge pass on a small copy), and each glint is
+  pinned to its edge by a hash, so it doesn't jitter on a live feed and rides the edges when the
+  camera moves.
+- Turned on with `Overlay(scanning=..., scan_sparkles=True)`; it shows only while scanning and
+  is dropped once anything is selected, so the gold never sits beside the selected yellow.
+  `reduced_motion` gives a still edge glow; `density` and `quality` trim it.
+- About 2 ms a frame at 720. Use it with the worker renderer (`make_renderer(process=True)`):
+  in-process under a busy Python thread it waits on the GIL (see
+  [docs/performance.md](docs/performance.md)).
+
+[examples/11_scan_sparkles](examples/11_scan_sparkles/README.md)
+
 ## Style guide
 
 [docs/STYLE_GUIDE.md](docs/STYLE_GUIDE.md) is the rule set for every engine's frame, so the user
