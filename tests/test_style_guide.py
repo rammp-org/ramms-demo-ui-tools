@@ -27,7 +27,7 @@ def test_the_showcase_renders(tmp_path):
     script = ROOT / "tools" / "render_showcase.py"
     subprocess.run([sys.executable, str(script), "--out", str(tmp_path)], check=True, timeout=120)
     readme = (ROOT / "README.md").read_text()
-    for name in ("showcase.png", "showcase_tasks.png"):
+    for name in ("showcase.png", "showcase_tasks.png", "showcase_more.png"):
         size = (tmp_path / name).stat().st_size
         assert 30_000 < size < 300_000, (name, size)
         assert f"docs/img/{name}" in readme

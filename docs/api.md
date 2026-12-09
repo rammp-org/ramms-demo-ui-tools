@@ -34,11 +34,14 @@ them.
 | `transfer` | `Approach`, `FaceStatus`, `OpenMouth`, `stop_phase`, `compose`, `track_position`, `closeness`, `row_steps`, `left_to_right`                                              | The arm coming toward the user with food or a drink (examples 07, 08)                 |
 | `place`    | `Plane`, `Camera`, `Footprint`, `Obstacle`, `PlaceMap`, `Verdict`, `PlacePicker`, `FreeArea`, `SpotDots`, `Ghost`, `ray_plane`, `look_at`, `reason_words`               | Where on the table: a tap or the stick to a checked spot on the table plane (09)      |
 | `parking`  | `Pose2D`, `Face`, `Spot`, `Tolerance`, `Reasons`, `ParkModel`, `Parking`, `floor_zone`, `FloorZone`, `MiniMap`, `StatusPill`, `project_polygon`, ...                    | Showing a seated driver where to park the chair for a task, guide only (example 10)   |
+| `world`    | `Cuboid`, `cuboids_from_obstacles`, `Front`, `front_gap`, `Scene`, `ModelWire`, `MeasuredFront`, `GapPill`, `TopView`, `FollowCamera`                                   | The robot's world model over the camera, and how far it is from what was measured (12) |
+| `placement` | `PlacementData`, `load_placement`, `convert_grid_results`, `PlacementRegion`, `Margin`, `Slack`, `RegionSpot`, `grown_box`, `GEN15`                                     | Where a task succeeds, from data: the zone, its slack, the target, the floor box (13) |
+| `lineup`   | `floorbox_overlay`, `is_tight`, `hand_off_now`, `LineUp`, `lineup_overlay`, `Outline`, `SlackBand`, `ZoneTopView`, `SlackGauges`                                        | The line-up frames: the floor box, and the wrist camera's ghost, card or gauges (13)  |
 
 `style` and everything from `frame` to `process` are also importable from `ramms_ui_tools` directly (`from
 ramms_ui_tools import Overlay, Box, render, Feed, ProcessRenderer, Layout, ...`). `boxes`,
-`progress`, `taps`, `gestures`, `guides`, `exposure`, `peer`, `transfer`, `place` and `parking`
-are imported by module (`from ramms_ui_tools.guides import GuideModel, Phase`). Their layers
+`progress`, `taps`, `gestures`, `guides`, `exposure`, `peer`, `transfer`, `place`, `parking`,
+`world`, `placement` and `lineup` are imported by module (`from ramms_ui_tools.guides import GuideModel, Phase`). Their layers
 follow the layer rules below: frozen, picklable, pure.
 
 ## The frame
@@ -456,3 +459,57 @@ drives. Example 10. W is odom (z up, the floor z = 0); poses are base_link in W.
 | `project_polygon(P_W, T_cam_W, K)`, `project_floor(xy, T_cam_W, K)` | A planar polygon on the image, cut at the near plane; None when wholly behind |
 | `floor_zone(goal, T_cam_W, K, footprint)`     | The goal footprint and its front edge on the image: a `FloorZone`                          |
 | `FloorZone`, `MiniMap`, `StatusPill`          | Layers: the zone on the floor (yellow, the one target), the chair-up map card, the "✓ Parked" pill |
+
+## The robot's world model (`world`)
+
+Example 12: the model the arm plans around, over the wrist view. Display only: nothing here gates the arm.
+
+`ramms_ui_tools.world` (new module; no core module changed):
+
+| Name | What |
+| --- | --- |
+| `Cuboid(key, center, size, R, kind)`, `FIXED`, `ITEM`, `SELECTED` | One box of the model in S; `corners()`, `moved(d)`, `plan()` (its outline from above) |
+| `rpy_matrix(rpy_deg)` | set_obstacles' `rpy_deg` (extrinsic x-y-z) as R |
+| `cuboids_from_obstacles(d, kind=, prefix=)` | set_obstacles' dicts (a list or one), or a cuRobo layer file, as Cuboids |
+| `Front(origin, normal, right, width, height)`, `Front.of(dict)` | A front rectangle; from fridge_front / front_measure dicts; `corners()`, `up`, `moved(d)` |
+| `Gap(toward_robot, left, up)`, `front_gap(model, measured)` | The model's front from the measured one; `distance` |
+| `Target(position, approach)` | The gripper at Grab, for the ghost; `plan()` |
+| `Scene(cuboids, model_front, measured_front, chair, keep_out, arm, target)` | Everything; `gap()`, `layers(T_cam_S, K, image_size, top_view=False, warn_above_m=None)` |
+| `ModelWire`, `MeasuredFront`, `GapPill`, `TopView` | The layers (z 19, 19.5, 27, 26: over the scan line, under boxes; the pill and the card under the bands); `MeasuredFront.label_rect`, `GapPill.rect`, `TopView.rect` / `place` |
+| `segments(P0, P1, T_cam_S, K, min_z=)` | 3D segments on the image, cut at the near plane |
+| `FollowCamera(overlay, scene, K, image_size, frame=, top_view=, warn_above_m=)` | A feedproc program: the layers on every frame with the camera's pose from TF in the feed process |
+| `camera_pose(frame_info, S)`, `tf_matrix(tf)`, `metres(d)` | TF at the image's stamp, else the latest, else None; a TransformStamped as 4 x 4; "0.31 m" |
+
+## Where to park, from data (`placement`, `lineup`)
+
+Example 13: a task's success data as a zone, its slack and a floor box to park inside, and the line-up frames on it.
+
+| Name | What |
+| --- | --- |
+| `placement.PlacementData` (`load_placement`, `.save`, `.add_runs`, `.outcome`) | The data format ([example 13](../examples/13_placement_zone/README.md)): grid, tasks, samples by source |
+| `placement.convert_grid_results(results_dir, appliance, mount=0.502)` | Caelin's `results/<task>.jsonl` to `PlacementData`, with REPORT.md's variants. CLI: `python -m ramms_ui_tools.placement` |
+| `placement.placement_from_front`, `robot_rows` | A measured handle and normal to (x, y, yaw); robot records to rows |
+| `placement.PlacementRegion(data, tasks, margin=Margin())` | `feasible`, `good(q)`, `robust`, `nearest(q)`, `slack(q)`, `slack_around(q)`, `slice_xy(yaw)`, `extent()`, `explain()`, `partial()` |
+| `placement.Margin`, `Slack`, `Explanation` | The margin per axis; slack per axis (`.tolerance()`); the empty case in words |
+| `placement.ChairMount`, `GEN15`, `GEN15_FOOTPRINT` | arm_mount on base_link and the footprint; gen_1_5's, round the drive axle |
+| `placement.grown_box(footprint, slack)` | The floor box: the footprint grown by the slack (and the turn's sweep) |
+| `placement.RegionSpot(region, anchor, aim="nearest" \| "box")` → `.fix(pose, face)` → `ZoneFix` | The region bound to a Face, with hysteresis; `.box(face)` → `ParkBox` in W; `ZoneFix.box` |
+| `placement.anchor_for(face, handle_W)` | RegionSpot's anchor from a handle measured in W |
+| `parking.ParkModel(spot=None, face, ..., region=RegionSpot)` | ParkModel steering to the region's target, with its slack as the tolerance and inside as parked |
+| `parking.ParkBox(goal, footprint)` (`.corners()`, `.contains()`, `.moved()`) | A box on the floor to park inside |
+| `parking.Parking.zone`, `Parking.box` | The update's `ZoneFix`; the box in the chair's frame (None without a region) |
+| `parking.MiniMap(..., box=)` | The map draws that box as its yellow target instead of the goal's footprint |
+| `lineup.floorbox_overlay(parking, zone, appliance=, button=, stop=)`, `box_zone`, `box_sentence` | The floor box frame (example 10's look), its floor zone, its panel sentence |
+| `lineup.is_tight(spot)`, `hand_off_now(parking)`, `HANDOFF_M` | When to hand off to the wrist camera |
+| `lineup.LineUp(front, camera, chair)` → `.view(parking)`, `.empty_view(explanation, here)` | The ghost, band, card and gauges' geometry in source pixels |
+| `lineup.lineup_overlay(view, design)` | The wrist frame for "zone" or "gauges"; `lineup.sentence`, `hint`, `gauges` |
+| `lineup.Outline`, `SlackBand`, `ZoneTopView`, `SlackGauges`, `FrontShape` (`MICROWAVE`, `FRIDGE`) | The layers, each a frozen dataclass |
+
+The only changes to an existing module are additive, all in `parking.py`:
+
+- `ParkModel(region=)`;
+- `Parking.zone` and `Parking.box`;
+- `ParkBox`;
+- `MiniMap(box=)`.
+
+With no region, behaviour is unchanged (its 58 tests pass).

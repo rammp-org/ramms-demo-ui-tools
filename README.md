@@ -7,6 +7,8 @@ an engine draws its own frame on RammpUI's camera overlay.
 
 ![The task examples: one still from each, 06 to 10](docs/img/showcase_tasks.png)
 
+![11 to 13: scan sparkles, what the robot thinks, where to park](docs/img/showcase_more.png)
+
 Contents: [The idea](#the-idea) · [Examples](#examples) · [Task examples](#task-examples) ·
 [Style guide](#style-guide) · [Performance](#performance) · [Quick start](#quick-start) ·
 [Using it in an engine](#using-it-in-an-engine) · [Font](#font) ·
@@ -218,6 +220,44 @@ that twinkle and fade behind it, so the scan reads as the robot picking out shap
   [docs/performance.md](docs/performance.md)).
 
 [examples/11_scan_sparkles](examples/11_scan_sparkles/README.md)
+
+### 12 What the robot thinks
+
+Draws the world model the arm plans around (the fridge's collision boxes, the items, the selected
+one in yellow) over the wrist camera's image, the front the camera measured as a white outline,
+and how far apart they are, so a model in the wrong place is visible at a glance.
+
+![The fridge model drawn over the wrist view: fitting, then 0.31 m off with the measured front visible, then the top view toggled on and off](examples/12_robot_model/out/robot_model.gif)
+
+- Real 3D projection of the boxes the engine already sends the planner
+  (`world.cuboids_from_obstacles`), cut at the near plane, not dropped.
+- **Warn only:** the pill reads "Model vs camera · 0.31 m" in a neutral colour; no threshold is
+  set yet (`warn_above_m=None`) and nothing holds the arm.
+- A top view (fridge, door, items, chair, arm, camera cone, grab target) is off by default and
+  toggled by a panel button.
+
+[examples/12_robot_model](examples/12_robot_model/README.md)
+
+### 13 Where to park, from the success data
+
+One tool for every task's "drive here first": it loads where a task succeeds (Caelin's planning
+grids, robot runs added later), works out how precisely the chair has to be placed, and shows the
+driver a yellow box on the floor to park inside, sized from that data.
+
+![The chair drives up to the fridge: a roomy box on the floor, the map with the same box, then Parked](examples/13_placement_zone/out/floorbox_fridge.gif)
+
+- **The box is the chair grown by the data's slack:** roomy for the fridge (1.32 × 0.98 m, the
+  chair is 1.20 × 0.68), snug for the microwave (1.24 × 0.78). Its size says how precise to be.
+- **Parked means inside the zone where every requested task succeeds,** with a margin for
+  measurement noise and hysteresis, not on one point: 9 cm off and 4° turned is parked at the
+  fridge and corrected at the microwave. The words name only the moves the data says matter.
+- The scene camera sees the box while approaching; the "From above" card draws the same box for
+  the last stretch under the footrests. Tight tasks hand off to the wrist camera's line-up ghost
+  (Swapnil's look, `zone` or `gauges`) for the final centimetres.
+- When no spot works for every task (the microwave's close, in the sim data) it says so and
+  offers the rest. The data is sim planning only so far.
+
+[examples/13_placement_zone](examples/13_placement_zone/README.md)
 
 ## Style guide
 

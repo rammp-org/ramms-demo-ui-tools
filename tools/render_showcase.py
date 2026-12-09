@@ -2,6 +2,7 @@
 
     docs/img/showcase.png        the building blocks, 00 to 05, in a 3 x 2 grid
     docs/img/showcase_tasks.png  the task examples, 06 to 10, 3 then 2 (centred)
+    docs/img/showcase_more.png   11 to 13: the scan finish, the robot's model, where to park
 
 The stills are the examples' own preview PNGs (examples/*/out/; a tile cut from a sheet of
 states where the example has no single still), so rerun the previews first when the look changes:
@@ -62,7 +63,12 @@ TASKS = (
         "where to park, in words",
     ),
 )
-STILLS = BLOCKS + TASKS
+MORE = (
+    ("11_scan_sparkles", "scan_sparkles.png", None, "11 Scan sparkles", "gold glints on edges"),
+    ("12_robot_model", "robot_model.png", None, "12 What the robot thinks", "its model on camera"),
+    ("13_placement_zone", "floorbox.png", None, "13 Where to park", "a box sized from data"),
+)
+STILLS = BLOCKS + TASKS + MORE
 TILE, GAP, MARGIN, CAPTION = 360, 24, 28, 64  # px of the sheet
 
 
@@ -99,6 +105,7 @@ def showcase(out: Path, examples: Path = ROOT / "examples") -> list[Path]:
     return [
         sheet(BLOCKS, out, "showcase.png", examples),
         sheet(TASKS, out, "showcase_tasks.png", examples),
+        sheet(MORE, out, "showcase_more.png", examples),
     ]
 
 

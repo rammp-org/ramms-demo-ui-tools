@@ -47,7 +47,7 @@ def test_every_examples_preview_is_run_by_a_test():
     """00, 04 and 05 run above; the others in their module's tests (test_taps for 01 and 02,
     test_progress 03, test_peer 06, test_transfer 07 and 08, test_place 09, test_parking 10)."""
     tests = "\n".join(p.read_text() for p in (ROOT / "tests").glob("test_*.py"))
-    assert len(EXAMPLES) == 12, EXAMPLES
+    assert len(EXAMPLES) == 14, EXAMPLES
     missing = [name for name in EXAMPLES if f'"{name}"' not in tests]
     assert not missing, missing
 
