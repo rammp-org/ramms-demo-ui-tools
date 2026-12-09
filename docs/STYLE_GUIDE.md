@@ -93,7 +93,7 @@ Yellow marks **the thing the user's input acts on now**. At any moment there is 
 | ------------------------------------- | ------------------------------------------------------- |
 | the selected box and its pill         | the user is choosing (`Box(..., selected=True)`)        |
 | the countdown's fill in the info band | the user is holding to exit or confirm (`Countdown`)    |
-| the scan line (`SCAN_GOLD`)           | scanning, while there is nothing to select              |
+| the scan line (`SCAN_GOLD`), and its sparkles if on | scanning, while there is nothing to select |
 
 - One selected box per frame. If two things look selectable, neither is selected.
 - Not yellow: titles, hints, progress bars, warnings, decoration, a "new" highlight.
@@ -197,6 +197,7 @@ All engines on a robot must use the same one: this is the owner's choice, made o
 | Hints and arrows | `Overlay(hints=("< > item", "^ v row", ...))`         | `<` `>` `^` `v` as separate words are drawn as triangles; 2 or 3 hints |
 | Countdown        | `Overlay(countdown=Countdown(fraction, "Hold > to exit"))` | fills yellow from the left with the hold; its words go dark where filled |
 | Scan line        | `Overlay(scanning=phase, scan_text="Looking at the shelf")` | only while nothing is selectable; one sweep per 1.5 s (`SCAN_PERIOD_S` in the fridge feed)       |
+| Scan sparkles    | `Overlay(scanning=phase, scan_sparkles=True)` (example 11) | optional, with the scan line only: the outlines the line passes glow `ROLE_SCAN` and shed a few glints that fade within 0.4 s; never with a selected box or a countdown (render() drops them); `ScanSparkles(reduced_motion=True)` for a still glow, no particles |
 | Message pill     | `Overlay(message="Hold still")`                       | `BAND` pill at the top of the image; in the info band when there are no hints |
 | Progress bar     | a layer above `Z_BANDS` (docs/api.md, example 03)     | `ROLE_PROGRESS` on `ROLE_PROGRESS_TRACK`, 16 px tall, a word before it |
 | Checklist        | `progress.Checklist` (example 03)                     | backdrop card; done a tick, running a spinner (both `ROLE_PROGRESS`), white text for the running step; never yellow |
@@ -231,6 +232,11 @@ RammpUI's own panels use large radii (card 44, section 28, control 22 Slate unit
   (`pan.CropFollow`). RammpUI's own panels ease out over 0.18 s (`RammsSettingsTheme.h`
   `AnimSeconds`). Nothing in the frame takes longer than about 0.3 s to settle.
 - **The selection jumps; the camera eases.** Yellow moves to the new item at once, the pan follows.
+- **Scan sparkles twinkle, they don't flash.** Each glint lives 0.15 to 0.4 s (at a 1.5 s
+  sweep) and twinkles about 1.5 times a second: a bright point a few px wide with thin rays to
+  about 15 px. They are sparse (at most 160 at once; 10 to 40 on the drawn scenes) and all
+  behind the line. For a user who should not see moving particles, pass
+  `ScanSparkles(reduced_motion=True)`: the outlines glow, still, while the line sweeps.
 - **No flicker.** Nothing blinks or flashes (and never faster than 3 per second: WCAG 2.3.1).
   Boxes don't appear and vanish frame to frame: hold a detection until it is clearly gone.
   Hints don't change while the user is mid-gesture.

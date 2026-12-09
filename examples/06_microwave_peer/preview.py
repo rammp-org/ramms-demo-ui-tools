@@ -356,7 +356,10 @@ class Session:
         else:  # the camera moves: the whole image, measured on the whole image
             lift = (Lift(self.levels.at(levels_of(src), t)),)
         if s in ("move", "detect"):
-            return Overlay(title="Looking inside", scanning=(t % 1.5) / 1.5, layers=lift)
+            fx = s == "detect"  # example 11's sparkles, at the look-in pose (a smaller GIF)
+            return Overlay(
+                title="Looking inside", scanning=(t % 1.5) / 1.5, scan_sparkles=fx, layers=lift
+            )
         if s == "choose":
             return self.choosing(t, src, lift)
         if s == "grab":

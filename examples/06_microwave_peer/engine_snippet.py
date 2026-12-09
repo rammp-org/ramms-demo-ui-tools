@@ -163,7 +163,9 @@ class Capability(CapabilityEngine):
             lifted = lift(now, stage)
             if stage == "look":
                 phase = (now % SCAN_S) / SCAN_S
-                ov = Overlay(title="Looking inside", scanning=phase, layers=lifted)
+                ov = Overlay(
+                    title="Looking inside", scanning=phase, scan_sparkles=True, layers=lifted
+                )
             elif stage == "choose":
                 ch, msg = view["choice"], st["msg"]
                 crop = tween.at(ch.crop_target(), (0, 0, msg.width, msg.height), "look", now)
