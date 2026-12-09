@@ -65,6 +65,9 @@ def _worker(conn) -> None:
     or the parent going away ends it. Every request gets one reply."""
     from multiprocessing import shared_memory
 
+    from .malloc import tune_malloc
+
+    tune_malloc()  # this process only draws: keep its temporaries' pages (malloc.py)
     src_shm = out_shm = None
     conn.send(("ready",))
     try:
