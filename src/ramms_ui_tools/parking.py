@@ -412,6 +412,7 @@ class Parking:
     span: float = SPANS[-1]
     stopped: bool = False
     label: str = ""  # the object's name
+    zone: object = None  # with ParkModel(region=...): the region's placement.ZoneFix
 
     @property
     def parked(self) -> bool:
@@ -502,14 +503,21 @@ class ParkModel:
       - distances in the words change only 3/4 of a rounding step away from what they say;
         turn words hold 3 deg past their level's edge.
       - the limit shows once the chair has been still `stop_s` short of the spot (still: under
-        3 cm/s and 3 deg/s), and goes when it moves again (over twice that)."""
+        3 cm/s and 3 deg/s), and goes when it moves again (over twice that).
+
+    With `region` (placement.RegionSpot: where the task's data says it works) instead of a fixed
+    spot: `spot` may be None; each update the goal is the region's target (the nearest robust
+    point from where the chair is, or where it is once inside), the words' tolerance is the
+    region's slack there, and parked means inside the region (its own hysteresis, then
+    `settle_s`). Outside it, a move is always said, even one within the tolerance."""
 
     def __init__(
         self,
-        spot: Spot,
+        spot: Spot | None,
         face: Face,
         footprint: Footprint = CHAIR,
         *,
+        region=None,
         task: str = "start",
         settle_s: float = 0.4,
         stop_s: float = 1.0,
@@ -522,8 +530,12 @@ class ParkModel:
         room_ratio: float = 2.0,
         spans: Sequence[float] = SPANS,
     ):
+        if spot is None and region is None:
+            raise ValueError("ParkModel needs a spot or a region")
         self.spot, self.face, self.footprint = spot, face, footprint
-        self.goal = spot.goal(face, footprint)
+        self.region = region
+        self.goal = spot.goal(face, footprint) if region is None else region.default_goal(face)
+        self._tol = spot.tolerance if spot is not None else Tolerance()
         self.task = task
         self.settle_s, self.stop_s = float(settle_s), float(stop_s)
         self.approach_m, self.approach_hyst = float(approach_m), float(approach_hyst)
@@ -582,7 +594,7 @@ class ParkModel:
 
     def _steps(self, pose: Pose2D, off: Offset) -> list[Step]:
         """The moves still to make, most important first (see the class's docstring)."""
-        tol = self.spot.tolerance
+        tol = self._tol
         short, side = -off.ahead, off.left  # m still to go; m the chair is left of the spot
         # too far sideways for the distance left: back up, then come in again
         room = self.room_ratio * abs(side) + 0.05  # what backing up makes
@@ -642,7 +654,9 @@ class ParkModel:
         return self._span
 
     def _limit(self, off: Offset) -> Reason | None:
-        r, tol = self.spot.reasons, self.spot.tolerance
+        if self.spot is None:
+            return None
+        r, tol = self.spot.reasons, self._tol
         ways = [
             (-off.ahead / tol.along, r.far),
             (off.ahead / tol.along, r.close),
@@ -668,10 +682,16 @@ class ParkModel:
                 footprint=self.footprint,
                 label=label,
             )
+        fix = None
+        if self.region is not None:
+            fix = self.region.fix(pose, self.face)
+            self.goal, self._tol = fix.goal, fix.tolerance
         off = offset(pose, self.goal, self.footprint)
         dist = off.distance
-        tol = self.spot.tolerance
+        tol = self._tol
         ratio = tol.ratio(off)
+        if fix is not None:  # the region decides, with its own hysteresis
+            ratio = 0.0 if fix.inside else math.inf
         still = self._motion(pose, t)
 
         # parked, with hysteresis
@@ -695,6 +715,8 @@ class ParkModel:
             state, steps = SETTLING, []
         else:
             state, steps = (NEAR if self._near else FAR), self._steps(pose, off)
+            if not steps and fix is not None:  # outside, yet within the words' tolerance
+                steps = [self._nudge(off)]
         if not steps:
             self._aiming, self._steer, self._backing = False, False, None
         hints = tuple(words(s, self._levels.get("turn")) for s in steps[:2])
@@ -721,7 +743,18 @@ class ParkModel:
             self._span_for(goal_c, face_c),
             still,
             label,
+            fix,
         )
+
+    def _nudge(self, off: Offset) -> Step:
+        """The one move that matters most when the region says out but every error is within the
+        words' tolerance: the largest error as a fraction of its tolerance."""
+        tol = self._tol
+        a = abs(off.ahead) / tol.along
+        w = abs(math.degrees(off.yaw)) / tol.yaw_deg
+        if w > a:
+            return self._turn(-off.yaw)
+        return Step(BACK if off.ahead > 0 else FORWARD, self._amount("along", abs(off.ahead)))
 
     def _sentence(self, state, limit, steps) -> tuple[str, tuple]:
         """The panel's sentence and its key: send it again only when the key changes. It follows
