@@ -5,9 +5,10 @@ render(image, overlay) returns a NEW frame (never modifying `image`) of a set si
 
     title band   slate; overlay.title (or overlay.scan_text while scanning), white
     image area   the source image (overlay.crop widened to the area's shape, the rest
-                 letterboxed), the scanning line, boxes with label pills (selected: yellow,
-                 dark text; others: blue, white text; placed so no two overlap, see boxes.py),
-                 a message pill
+                 letterboxed), the scanning line (with overlay.scan_sparkles: the edges it
+                 passes lit gold, shedding sparkles; sparkles.py), boxes with label pills
+                 (selected: yellow, dark text; others: blue, white text; placed so no two
+                 overlap, see boxes.py), a message pill
     info band    slate; hints (shrunk to fit, every hint whole), or a hold countdown (the band
                  fills yellow from the left), or the message when there are no hints
 
@@ -15,7 +16,7 @@ Layers: overlay.layers is a tuple of objects with a `draw(canvas, layout)` metho
 `z` (default Z_LAYER). They are drawn in z order among the built-in steps:
 
     Z_IMAGE 0     the letterbox and the image
-    Z_SCAN 10     the scanning line
+    Z_SCAN 10     the scanning line (and under it, overlay.scan_sparkles)
     Z_BOXES 20    the boxes
     Z_LAYER 25    (a layer's default: over the boxes, under the bands, so the bands clip it)
     Z_BANDS 30    both bands and their text (title, hints, countdown, info message)
@@ -38,7 +39,7 @@ Pure numpy + cv2 + PIL: no ROS.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol, runtime_checkable
 
 import cv2
@@ -47,6 +48,7 @@ import numpy as np
 from .boxes import Item, draw_items
 from .canvas import Canvas
 from .frame import Layout, compute_layout
+from .sparkles import ScanSparkles
 from .style import WHITE
 
 Z_IMAGE, Z_SCAN, Z_BOXES, Z_LAYER, Z_BANDS, Z_MESSAGE = 0.0, 10.0, 20.0, 25.0, 30.0, 40.0
@@ -85,6 +87,7 @@ class Overlay:
     scan_text: str = ""  # the title while scanning and `title` is empty, e.g. "Looking..."
     crop: tuple[int, int, int, int] | None = None  # the source region to show (digital pan)
     layers: tuple = ()  # extra drawing: see the module docstring
+    scan_sparkles: bool | ScanSparkles = False  # while scanning: True, or knobs (phase ignored)
     title_band: float = 78.0  # band heights, px at 720 (0: no band)
     info_band: float = 78.0
 
@@ -149,8 +152,14 @@ def three_channel(image: np.ndarray) -> np.ndarray:
 
 
 def _scan(d: Canvas, ov: Overlay, layout: Layout) -> None:
-    if ov.scanning is not None:
-        d.scan_line(ov.scanning, layout)
+    if ov.scanning is None:
+        return
+    fx = ov.scan_sparkles
+    # gold sparkles only while nothing is selectable (ROLE_SCAN; docs/STYLE_GUIDE.md)
+    if fx and ov.countdown is None and not any(b.selected for b in ov.boxes):
+        fx = ScanSparkles() if fx is True else fx
+        replace(fx, phase=ov.scanning).draw(d, layout)  # reads the image: before the line
+    d.scan_line(ov.scanning, layout)
 
 
 def _boxes(d: Canvas, ov: Overlay, layout: Layout) -> None:
