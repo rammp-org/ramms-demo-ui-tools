@@ -44,6 +44,7 @@ class InProcessRenderer:
     """render() in the calling thread. The same interface as ProcessRenderer."""
 
     in_process = True
+    alive = False
     fallback_reason = ""
 
     def render(self, image, overlay: Overlay, *, bgr: bool, aspect=None, height=None) -> np.ndarray:

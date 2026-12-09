@@ -70,8 +70,10 @@ def _encode_like_source(frame, bgr, source):
 def overlay_feed(ctx, *, hz=24.0, aspect=1.0, height=720, renderer=None, logger=None, **kw) -> Feed:
     """A Feed for a capability engine's action: sources are sensor_msgs/Image (decoded on the
     feed's thread), frames are published with ctx.publish_overlay_image, the source's header
-    kept. `logger`: an rclpy logger (engine.get_logger()). Showing the panel is separate:
-    ctx.set_overlay_visible(True) (or RunUI.overlay_shown())."""
+    kept. Drawn in a worker process unless you pass a renderer (renderer=None: the feed's own,
+    closed at feed.stop()). `logger`: an rclpy logger (engine.get_logger()). Showing the panel
+    is separate: ctx.set_overlay_visible(True) (or RunUI.overlay_shown()). For a feed that keeps
+    going whatever the engine's threads do, see feedproc.FeedProcess."""
     if logger is not None:
         kw.setdefault("log", logger.info)
         kw.setdefault("warn", logger.warning)

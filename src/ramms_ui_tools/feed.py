@@ -7,10 +7,17 @@ rate and publishes it.
                        (array)  (fn(now))  (renderer) (Image)  (ctx.publish_overlay_image)
 
 A frame is drawn when there is a new source, a new overlay, or the overlay is a function (an
-animation: a scan line, a countdown, a pan, drawn every tick). The callbacks only store a
+animation: a scan line, a countdown, a pan, drawn every tick). A source is decoded once, however
+many ticks draw it. The callbacks only store a
 reference, so they never block the executor; all the work is on the feed's thread. Ticks that
 fall behind (a slow frame) are dropped, not bunched. Each stage is timed; the median and max over
 the last frames are logged every log_every_s and at stop().
+
+Frames are drawn in a worker process by default (ProcessRenderer, started with the feed and
+closed at stop()): drawn in the engine's process, each of render()'s native calls waits for the
+GIL behind the engine's busy threads, and a 3 ms frame takes hundreds (docs/performance.md).
+Pass renderer=InProcessRenderer() to draw in this thread (offline previews, tests). For a feed
+that does not depend on the engine's process at all, see feedproc.FeedProcess.
 
 No ROS here: decode, encode and publish are callables. ros.overlay_feed() makes one that takes
 sensor_msgs/Image in and publishes with ctx.publish_overlay_image.
@@ -25,7 +32,7 @@ from collections import deque
 from collections.abc import Callable
 
 from .frame import Layout
-from .process import InProcessRenderer
+from .process import ProcessRenderer
 from .render import Overlay, layout_for
 
 STAGES = ("decode", "overlay", "draw", "encode", "publish", "total")
@@ -51,7 +58,9 @@ class Feed:
     decode(source) -> (arr, bgr)   a stored source as an image (None arr: skip); default: the
                                    source is (array, bgr) or an RGB array
     encode(frame, bgr, source)     the drawn frame as what publish takes; default: the array
-    renderer                       InProcessRenderer (default) or ProcessRenderer; not closed here
+    renderer                       None (default): a ProcessRenderer the feed starts (at start(),
+                                   or at the first tick) and closes at stop(); or a renderer you
+                                   own (InProcessRenderer, ProcessRenderer), not closed here
     aspect, height                 the frame's shape (RammpUI's panel is square: aspect 1.0)
     log, warn                      str -> None (e.g. engine.get_logger().info / .warning)
     """
@@ -76,7 +85,8 @@ class Feed:
         self._publish, self._decode, self._encode = publish, decode, encode
         self.hz = float(hz)
         self.aspect, self.height = aspect, height
-        self.renderer = renderer if renderer is not None else InProcessRenderer()
+        self._own_renderer = renderer is None
+        self._renderer = renderer
         self._info = log or _log.info
         self._warn = warn or _log.warning
         self._log_every = float(log_every_s)
@@ -86,6 +96,7 @@ class Feed:
         self._source = None
         self._overlay = Overlay()
         self._drawn = (None, None)  # the (source, overlay) last drawn: compared by identity
+        self._decoded = (None, None)  # (source, decode(source)): a source is decoded once
         self._layout: Layout | None = None
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -108,26 +119,45 @@ class Feed:
 
     # ------------------------------------------------------------ the thread
 
+    @property
+    def renderer(self):
+        """The renderer: the one passed in, or the feed's own worker (started when first used)."""
+        if self._renderer is None:
+            self._renderer = ProcessRenderer()
+        return self._renderer
+
+    @property
+    def source(self):
+        """The newest source set (None before the first)."""
+        return self._source
+
     def start(self) -> None:
         if self.hz <= 0 or self._thread is not None:
             return
+        self.renderer  # noqa: B018 -- start the worker now, not on the first frame
         self._stop.clear()
         self._thread = threading.Thread(target=self._run, name=self.name, daemon=True)
         self._thread.start()
-        mode = "in-process" if self.renderer.in_process else "in a worker process"
+        r = self.renderer
+        mode = "in a worker process" if not r.in_process and r.alive else "in-process"
+        if getattr(r, "fallback_reason", ""):
+            mode += f" (worker failed: {r.fallback_reason})"
         self._info(
             f"{self.name}: {self.hz:g} Hz, frames {self.height or 'source'} px tall, aspect "
             f"{self.aspect or 'source'}, drawn {mode}"
         )
 
     def stop(self) -> None:
-        if self._thread is None:
-            return
-        self._stop.set()
-        self._thread.join(timeout=2.0)
-        self._thread = None
-        if self.stage_s["total"]:
-            self._info(self.stages_line())
+        """Stop the thread (and the feed's own worker). Safe to call twice."""
+        if self._thread is not None:
+            self._stop.set()
+            self._thread.join(timeout=2.0)
+            self._thread = None
+            if self.stage_s["total"]:
+                self._info(self.stages_line())
+        if self._own_renderer and self._renderer is not None:
+            self._renderer.close()
+            self._renderer = None
 
     def __enter__(self):
         self.start()
@@ -162,7 +192,9 @@ class Feed:
             return False
         t0 = t = self._clock()
         times = {}
-        arr, bgr = self._decode(source)
+        if self._decoded[0] is not source:
+            self._decoded = (source, self._decode(source))
+        arr, bgr = self._decoded[1]
         if arr is None:
             return False
         times["decode"], t = self._lap(t)

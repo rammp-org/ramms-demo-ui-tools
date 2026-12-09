@@ -5,15 +5,16 @@ import time
 
 import numpy as np
 
-from ramms_ui_tools import Feed, Overlay, ProcessRenderer, layout_for, render
+from ramms_ui_tools import Feed, InProcessRenderer, Overlay, ProcessRenderer, layout_for, render
 from ramms_ui_tools.preview import stand_in
 
 SQ = {"aspect": 1.0, "height": 720}
+IN = {**SQ, "renderer": InProcessRenderer()}  # a Feed drawing in this thread
 
 
 def test_a_tick_draws_the_newest_source_with_the_overlay():
     sent = []
-    feed = Feed(sent.append, **SQ)
+    feed = Feed(sent.append, **IN)
     assert not feed.tick()  # no source yet
     img, _ = stand_in()
     ov = Overlay(title="Hello")
@@ -26,7 +27,7 @@ def test_a_tick_draws_the_newest_source_with_the_overlay():
 
 def test_nothing_new_is_not_redrawn_but_a_new_source_or_overlay_is():
     sent = []
-    feed = Feed(sent.append, **SQ)
+    feed = Feed(sent.append, **IN)
     img, _ = stand_in()
     feed.set_source(img)  # a bare array: RGB
     assert feed.tick() and not feed.tick()
@@ -44,7 +45,7 @@ def test_an_animated_overlay_is_drawn_every_tick_at_the_feeds_clock():
         seen.append(t)
         return Overlay(scanning=(t % 1.5) / 1.5)
 
-    feed = Feed(lambda m: None, clock=lambda: now[0], **SQ)
+    feed = Feed(lambda m: None, clock=lambda: now[0], **IN)
     feed.set_source(stand_in()[0])
     feed.set_overlay(overlay)
     for _ in range(3):
@@ -61,7 +62,7 @@ def test_decode_and_encode_wrap_the_frames():
         sent.append,
         decode=lambda s: (s["pixels"], s["bgr"]) if s["ok"] else (None, False),
         encode=lambda f, bgr, s: {"frame": f, "bgr": bgr, "stamp": s["stamp"]},
-        **SQ,
+        **IN,
     )
     feed.set_source({"pixels": img, "bgr": True, "stamp": 7, "ok": False})
     assert not feed.tick()
@@ -72,7 +73,7 @@ def test_decode_and_encode_wrap_the_frames():
 
 def test_stage_times_are_kept_and_logged():
     lines = []
-    feed = Feed(lambda m: None, log=lines.append, **SQ)
+    feed = Feed(lambda m: None, log=lines.append, **IN)
     feed.set_source(stand_in()[0])
     feed.tick()
     st = feed.stats()
@@ -91,7 +92,7 @@ def test_the_thread_publishes_at_its_rate_and_stops():
         if count[0] >= 5:
             got.set()
 
-    feed = Feed(publish, hz=50.0, log=lines.append, **SQ)
+    feed = Feed(publish, hz=50.0, log=lines.append, **IN)
     feed.set_source(stand_in()[0])
     feed.set_overlay(lambda t: Overlay(scanning=t % 1.0))
     with feed:
@@ -108,7 +109,7 @@ def test_a_failing_frame_is_logged_not_raised():
     def publish(msg):
         raise OSError("bridge down")
 
-    feed = Feed(publish, hz=50.0, warn=warns.append, **SQ)
+    feed = Feed(publish, hz=50.0, warn=warns.append, **IN)
     feed.set_source(stand_in()[0])
     feed.set_overlay(lambda t: Overlay())
     feed.start()
@@ -120,7 +121,7 @@ def test_a_failing_frame_is_logged_not_raised():
 
 
 def test_a_tap_maps_through_the_last_published_frame():
-    feed = Feed(lambda m: None, **SQ)
+    feed = Feed(lambda m: None, **IN)
     assert feed.to_source((360, 360), (720, 720)) is None  # nothing shown yet
     img, _ = stand_in(640, 360)
     feed.set_source(img)
@@ -142,3 +143,41 @@ def test_the_feed_with_a_process_renderer():
         feed.set_overlay(ov)
         assert feed.tick()
     assert np.array_equal(sent[0], render(img, ov, bgr=False, **SQ))
+
+
+def test_by_default_the_feed_draws_in_its_own_worker_and_closes_it():
+    sent = []
+    img, _ = stand_in()
+    ov = Overlay(title="default")
+    feed = Feed(sent.append, aspect=1.0, height=720, log=lambda m: None)
+    feed.set_source(img)
+    feed.set_overlay(ov)
+    feed.start()
+    worker = feed.renderer
+    assert isinstance(worker, ProcessRenderer) and worker.alive, worker.fallback_reason
+    deadline = time.monotonic() + 10.0
+    while not sent and time.monotonic() < deadline:
+        time.sleep(0.02)
+    feed.stop()
+    assert sent and np.array_equal(sent[0], render(img, ov, bgr=False, aspect=1.0, height=720))
+    assert not worker.alive  # closed with the feed
+    feed.stop()  # twice is fine
+
+
+def test_a_source_is_decoded_once_however_many_ticks_draw_it():
+    decoded = []
+
+    def decode(src):
+        decoded.append(src)
+        return src, False
+
+    feed = Feed(lambda m: None, decode=decode, **IN)
+    img, _ = stand_in()
+    feed.set_source(img)
+    feed.set_overlay(lambda t: Overlay(scanning=(t % 1.5) / 1.5))
+    for _ in range(4):
+        assert feed.tick()
+    assert len(decoded) == 1
+    feed.set_source(img.copy())
+    feed.tick()
+    assert len(decoded) == 2
