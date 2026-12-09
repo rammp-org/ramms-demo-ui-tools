@@ -3,7 +3,7 @@ overlay image itself, so nothing on the hot path runs in the engine's process.
 
     engine process                                  feed process (spawned once)
     --------------                                  ---------------------------
-    fp = FeedProcess(RosTransport(camera, token))   camera Image -> Feed (24 Hz) -> render()
+    fp = FeedProcess(RosTransport(camera))          camera Image -> Feed (24 Hz) -> render()
     fp.set_overlay(overlay or program)  --pipe-->   -> EngineOverlayImage(image, token)
     fp.to_source(tap, size)             <--pipe--      on /engine_overlay/image_raw
                                                     (the last frame's Layout comes back)
@@ -27,7 +27,7 @@ What the engine sends, set_overlay(x):
     Otherwise boxes are camera pixels, as the engine last sent them.
 
 Transports (picklable configs; opened in the feed process, ROS imported only there):
-  - RosTransport(camera_topic, token, ...): rclpy node of its own; subscribes to the camera
+  - RosTransport(camera_topic, ...): rclpy node of its own; subscribes to the camera
     (sensor-data QoS), publishes rammp_ui_bridge_interfaces/EngineOverlayImage(image, token) on
     /engine_overlay/image_raw, as capability_engine's ctx.publish_overlay_image does;
   - FakeTransport(camera, ...): frames from a generator at a set rate, published into a list the
