@@ -4,6 +4,7 @@ mapping of a tap through a cropped / letterboxed frame, and the layers (pickle, 
 import pickle
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ import numpy as np
 import pytest
 
 from ramms_ui_tools import Overlay, compute_layout, make_renderer, render
+from ramms_ui_tools.canvas import Canvas
 from ramms_ui_tools.ros import tap_of
 from ramms_ui_tools.style import ACCENT_YELLOW
 from ramms_ui_tools.taps import (
@@ -379,6 +381,51 @@ def test_the_picked_mask_is_tinted_yellow(masks):
     np.testing.assert_allclose(px, expected, atol=2)
     x, y = (int(v) for v in lay.to_frame((600, 330)))  # off every mask
     assert tuple(f[y, x]) == (60, 60, 60)
+
+
+def _overlaps(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+@dataclass(frozen=True)
+class _Card:  # a keep_out object, as guides.StickDial is
+    r: tuple
+
+    def rect(self, canvas, layout):
+        return self.r
+
+
+@pytest.mark.parametrize("picked", range(9))
+def test_the_picked_label_keeps_off_its_neighbours(picked):
+    # a crowded bowl: 3 x 3 pieces 30 px wide, 12 px apart; any one picked
+    pieces = [
+        rect(260 + 42 * i, 120 + 42 * j, 290 + 42 * i, 150 + 42 * j)
+        for j in range(3)
+        for i in range(3)
+    ]
+    shapes = tuple(shape_of(m, "piece of food") for m in pieces)
+    lay = compute_layout(W, H, aspect=1.0, height=720)
+    canvas = Canvas(np.zeros((720, 720, 3), np.uint8), False)
+    card = _Card((520, 500, 700, 620))
+    layer = MaskLayer(shapes, picked=picked, keep_out=(card,))
+    pill = layer.label_rect(canvas, lay)
+    assert pill is not None
+    for k, sh in enumerate(shapes):
+        box = lay.box_to_frame(sh.box)
+        assert not _overlaps(pill, box), (picked, k)  # its own outline and every neighbour's
+    assert not _overlaps(pill, card.r)
+    sx0, sy0, sx1, sy1 = lay.shown
+    assert sx0 <= pill[0] and pill[2] <= sx1 and sy0 <= pill[1] and pill[3] <= sy1
+
+
+def test_the_guide_keeps_a_mask_label_off_the_dial(masks):
+    from ramms_ui_tools.guides import SHARED, Phase, StickDial, guide_for
+
+    shapes = tuple(shape_of(m.mask, m.label) for m in masks)
+    g = guide_for(SHARED, Phase.select({"left": "item", "right": "item"}), (0.0, 0.0), 0.0)
+    ov = g.apply(Overlay(layers=(MaskLayer(shapes, picked=2),)))
+    layer = next(x for x in ov.layers if isinstance(x, MaskLayer))
+    assert any(isinstance(k, StickDial) for k in layer.keep_out)
 
 
 def test_layers_render_the_same_in_a_worker_process(masks):

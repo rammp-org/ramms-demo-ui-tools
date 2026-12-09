@@ -142,9 +142,12 @@ callbacks (`on_stage(stage, within)`, `on_face(ratio, t)`) are what this design 
   this feel like surveillance. A word in a pill is enough, and only while the engine is looking.
 - **The bite choice must not slow the meal.** The engine's own pick is preselected, so Feed a
   bite alone does what rammp-feeding does today.
-- **Labels cover neighbours.** The picked piece's label ("piece of food") can sit over the next
-  piece in a crowded bowl; the outline stays visible. The dial keeps off the masks
-  (`MaskLayer.items`), but a label at the dial's corner can go under it.
+- **Labels must not cover neighbours.** In a crowded bowl the picked piece's label ("piece of
+  food") goes beside it only where it covers no other piece; otherwise above or below the whole
+  group, with a leader line to the piece (`MaskLayer.label_rect`, `boxes.place_labels`). The
+  picked outline has a dark edge so it shows on a white bowl. The dial keeps off the masks
+  (`MaskLayer.items`) and the label keeps off the dial (`MaskLayer.keep_out`, filled by
+  `Guide.apply`).
 - **The face pill's dot is tiny in a GIF.** `write_gif(..., keep=(style.SUCCESS, style.OFF))`
   keeps its colours in the palette.
 

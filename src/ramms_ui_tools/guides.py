@@ -33,7 +33,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, is_dataclass, replace
 
 import cv2
 import numpy as np
@@ -287,7 +287,8 @@ class Guide:
         hints and countdown are dropped and its message becomes a pill on the image. The dial
         takes the corner that hides the fewest of the overlay's boxes (avoid_boxes), and the
         boxes' labels keep clear of it: Overlay.boxes become a boxes.Boxes layer (drawn the
-        same) and every Boxes layer gets the dial in its keep_out."""
+        same) and every layer with a keep_out field (boxes.Boxes, taps.MaskLayer) gets the
+        dial in it."""
         ov = overlay or Overlay()
         extra = ()
         if self.band() is not None:
@@ -299,13 +300,18 @@ class Guide:
         own = ov.layers
         if dial is not None:
             own = tuple(
-                replace(x, keep_out=(*x.keep_out, dial)) if isinstance(x, Boxes) else x for x in own
+                replace(x, keep_out=(*x.keep_out, dial)) if _keeps_out(x) else x for x in own
             )
             if ov.boxes:
                 items = tuple(Item(b.xyxy, b.label, b.selected) for b in ov.boxes)
                 as_layer = Boxes(items, dim=False, offscreen=False, keep_out=(dial,))
                 own, ov = (as_layer, *own), replace(ov, boxes=())
         return replace(ov, title="", layers=own + layers)
+
+
+def _keeps_out(layer) -> bool:
+    """Whether a layer is a dataclass with a keep_out field (rectangles its labels avoid)."""
+    return is_dataclass(layer) and any(f.name == "keep_out" for f in fields(layer))
 
 
 def avoid_boxes(overlay: Overlay) -> tuple:

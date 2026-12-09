@@ -29,9 +29,17 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from .boxes import Item
+from .boxes import LABEL_GAP, LEADER_PX, Item, _leader, place_labels
 from .render import Z_BANDS, Z_LAYER
-from .style import BAND, DARK_TEXT, ITEM_BLUE, LETTERBOX, ROLE_SELECTED, WHITE
+from .style import (
+    BAND,
+    DARK_TEXT,
+    ITEM_BLUE,
+    LETTERBOX,
+    ROLE_SELECTED,
+    TEXT_LABEL_SELECTED,
+    WHITE,
+)
 
 XY = tuple[float, float]
 XYXY = tuple[float, float, float, float]
@@ -39,6 +47,7 @@ XYXY = tuple[float, float, float, float]
 RIPPLE_S = 0.5  # how long a tap's ripple lasts
 TAP_RADIUS_PX = 32.0  # a tap this close to a mask (px at 720 of the frame) still picks it
 MIN_BOX_PX = 8.0  # a two-tap box narrower than this (source px) moves the first corner instead
+NEIGHBOUR_WEIGHT = 400.0  # the picked label's cost per unit of its area over a mask's box
 
 # ------------------------------------------------------------------ SAM 3 on the frame shown
 
@@ -491,13 +500,17 @@ def _label_pill(canvas, layout, box_frame, text, fill, ink, px=32):
 @dataclass(frozen=True, eq=False)
 class MaskLayer:
     """Masks on the image: the picked one (`picked`: an index into `shapes`) filled yellow
-    (ROLE_SELECTED) with a yellow outline and its label pill; the rest outlined thin in blue
-    (`others`: False to hide them)."""
+    (ROLE_SELECTED) with a yellow outline on a dark edge and its label pill; the rest outlined
+    thin in blue (`others`: False to hide them). The pill keeps off the other masks' boxes:
+    beside the picked one when there is room, else above or below the whole group with a leader
+    line to it (a crowded bowl). It never touches a `keep_out` rectangle (objects with
+    rect(canvas, layout), as boxes.Boxes takes: guides.Guide.apply adds the stick dial)."""
 
     shapes: tuple = ()  # Shape
     picked: int | None = None
     others: bool = True
     fill_alpha: float = 0.35
+    keep_out: tuple = ()
     z: float = Z_LAYER
 
     @property
@@ -523,12 +536,72 @@ class MaskLayer:
         if not got:
             return  # cropped away: no outline, no label
         canvas.tint(got[0], got[1], got[2], ROLE_SELECTED, self.fill_alpha)
-        got = _shapes_mask(layout, [s], "line", canvas.px(5))
-        if got:
-            canvas.tint(got[0], got[1], got[2], ROLE_SELECTED, 1.0)
-        if s.label and s.box is not None:
-            fb = layout.box_to_frame(s.box)
-            _label_pill(canvas, layout, fb, s.label, ROLE_SELECTED, DARK_TEXT)
+        for width, rgb in ((9, DARK_TEXT), (5, ROLE_SELECTED)):  # a dark edge: shows on white
+            got = _shapes_mask(layout, [s], "line", canvas.px(width))
+            if got:
+                canvas.tint(got[0], got[1], got[2], rgb, 1.0)
+        rect = self.label_rect(canvas, layout)
+        if rect is not None:
+            _leader(canvas, rect, _frame_box(layout, s.box), ROLE_SELECTED, canvas.px(LEADER_PX))
+            canvas.pill(
+                s.label, rect[0], rect[1], canvas.px(TEXT_LABEL_SELECTED), ROLE_SELECTED, DARK_TEXT
+            )
+
+    def label_rect(self, canvas, layout):
+        """The picked mask's label pill (x0, y0, x1, y1), frame px, or None (no label, or no
+        room): placed by boxes.place_labels clear of the other masks' boxes and `keep_out`."""
+        if self.picked is None or not 0 <= self.picked < len(self.shapes):
+            return None
+        s = self.shapes[self.picked]
+        if not s.label or s.box is None:
+            return None
+        px = canvas.px(TEXT_LABEL_SELECTED)
+        tw, th = canvas.text_size(s.label, px)
+        size = (tw + 2 * canvas.px(14), th + 2 * canvas.px(5))
+        own = _frame_box(layout, s.box)
+        rest = [
+            _frame_box(layout, x.box)
+            for i, x in enumerate(self.shapes)
+            if i != self.picked and x.box is not None
+        ]
+        keep = tuple(r for r in (k.rect(canvas, layout) for k in self.keep_out) if r is not None)
+        gap = canvas.px(LABEL_GAP)
+
+        def place(anchor):
+            got = place_labels(
+                [anchor, *rest],
+                [[size], *([None] * len(rest))],
+                layout.shown,
+                gap=gap,
+                scale=layout.s,
+                weights=[NEIGHBOUR_WEIGHT] * (1 + len(rest)),
+                own_blocks=[True] + [False] * len(rest),
+                keep_out=keep,
+            )[0]
+            return None if got is None else got[0]
+
+        def covered(rect) -> float:
+            return sum(_overlap_area(rect, b) for b in [own, *rest])
+
+        rect = place(own)
+        if rect is not None and covered(rect) > 0 and rest:  # crowded: past the whole group
+            top = min(b[1] for b in [own, *rest])
+            bottom = max(b[3] for b in [own, *rest])
+            alt = place((own[0], top, own[2], bottom))  # its column through the group
+            if alt is not None and covered(alt) < covered(rect):
+                rect = alt
+        return rect
+
+
+def _frame_box(layout, box) -> tuple[float, float, float, float]:
+    x0, y0, x1, y1 = layout.box_to_frame(box)
+    return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
+
+
+def _overlap_area(a, b) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    return w * h if w > 0 and h > 0 else 0.0
 
 
 def _ease_out(t: float) -> float:
